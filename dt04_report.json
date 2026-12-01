@@ -1,103 +1,123 @@
 {
   "metadata": {
     "file": "dt04.img",
-    "analysis_date": "2026-04-19T15:35:05.451213",
-    "total_size": 10121216,
+    "canonical_as_of": "2026-12-01",
+    "source_size_bytes": 10131456,
+    "sha256": "a96bc610a85a67387ccb2c7d5a043ad45c7e767a9553a353bc82d1c024b85945",
     "format": "AFS (Konami)",
-    "version": 80,
-    "md5": "86819f4d561f2d7eb2889ab5c875d84c"
+    "afs_version": 80,
+    "afs_entry_count": 80,
+    "nonempty_entries": 79,
+    "source_drive_file_id": "17Z5l8Giym8Z0c6cHnKCGlIKEwreMJPOl",
+    "drive_download_verified": false
   },
-  "structure": {
-    "header": {
-      "offset": 0,
-      "size": 16,
-      "fields": [
-        {
-          "name": "signature",
-          "type": "char[4]",
-          "value": "AFS",
-          "description": "Formato identifier"
-        },
-        {
-          "name": "version",
-          "type": "uint32",
-          "value": 80,
-          "description": "AFS version"
-        },
-        {
-          "name": "entries",
-          "type": "uint32",
-          "value": 2048,
-          "description": "Number of entries"
-        },
-        {
-          "name": "reserved",
-          "type": "uint32",
-          "value": 0,
-          "description": "Reserved"
-        }
+  "slots": {
+    "26": {
+      "header_bytes": 32,
+      "record_size": 228,
+      "records_including_dummy": 7940,
+      "active_players": 7939,
+      "semantics": "player pool; name and name-on-shirt fields were decoded"
+    },
+    "30": {
+      "header_bytes": 32,
+      "record_size": 132,
+      "records": 326,
+      "trailer_bytes": 8,
+      "changed_records_vs_v314": 5,
+      "semantics": "opaque TeamID-indexed records; no field semantics asserted"
+    },
+    "31": {
+      "header_bytes": 32,
+      "record_size": 1460,
+      "records": 341,
+      "trailer_bytes": 12,
+      "localized_name_fields": 20,
+      "localized_name_field_bytes": 72,
+      "record_trailer_bytes": 20,
+      "changed_trailer_team_ids": [
+        22,
+        1128,
+        1978
       ]
     },
-    "entry_table": {
-      "offset": 16,
-      "size": 16384,
-      "entries": 2048,
-      "entry_size": 8,
-      "fields": [
-        {
-          "name": "offset",
-          "type": "uint32",
-          "description": "Data offset from file start"
-        },
-        {
-          "name": "size",
-          "type": "uint32",
-          "description": "Data size in bytes"
-        }
-      ]
+    "32": {
+      "header_bytes": 32,
+      "record_size": 164,
+      "records": 340,
+      "league19_team_records": 38,
+      "roster_slots_per_team": 32,
+      "regular_roster_active_slots": 1001,
+      "regular_roster_empty_slots": 215
+    },
+    "34": {
+      "directory_bytes": 1120,
+      "league_group_count": 23,
+      "league19_teams": 38
+    },
+    "35": {
+      "header_bytes": 32,
+      "record_size": 316,
+      "records": 330,
+      "trailer_bytes": 8,
+      "changed_records_vs_v314": 13,
+      "semantics": "opaque TeamID-indexed records; no field semantics asserted"
+    },
+    "36": {
+      "header_bytes": 32,
+      "record_size": 228,
+      "records_including_dummy": 1000,
+      "active_players": 999,
+      "namespace": "special-player pool; separate from slot 26"
+    },
+    "40": {
+      "header_bytes": 32,
+      "record_size": 164,
+      "records": 38,
+      "trailer_bytes": 8,
+      "roster_slots_per_team": 32,
+      "teams_mapped_to_slot34_group": 19
     }
   },
-  "resource_mapping": {
-    "faces": {
-      "pes_ids": [
-        131,
-        2007
+  "supabase": {
+    "project_id": "mdsjgjtlpieprfgzpigf",
+    "status": "partial_ingestion",
+    "name_updates": {
+      "tables": [
+        "public.pes",
+        "public.\"dt04.img players\"",
+        "public.\"Lista de Jogadores\"",
+        "public.players"
       ],
-      "table_indices": [
-        0,
-        1876
-      ],
-      "count": 1877,
-      "type": "Bitmap/DDS"
+      "rows_each": 57
     },
-    "boots": {
-      "pes_ids": [
-        6206,
-        6636
-      ],
-      "table_indices": [
-        6075,
-        6505
-      ],
-      "count": 431,
-      "type": "DDS"
+    "denmark_lineup_rows": 26,
+    "slot32_regular_rosters": {
+      "teams": 38,
+      "rows": 1216,
+      "active_slots": 1001,
+      "empty_slots": 215,
+      "unresolved_names": 0,
+      "unique_active_player_ids": 1001
     },
-    "kits": {
-      "pes_ids": [
-        6360,
-        6819
-      ],
-      "table_indices": [
-        6229,
-        6688
-      ],
-      "count": 460,
-      "type": "DDS"
-    }
+    "league_membership_reconciliation": {
+      "league19_additions": 9,
+      "team366_moved_to_league16": 1,
+      "team2472_unassigned": 1
+    },
+    "historical_pes_backup_preserved": true
   },
-  "capabilities": {
-    "extraction": true,
-    "carving": true,
-    "emulation": true
-  }
+  "not_yet_ingested": [
+    "slot 30 record manifest/payload",
+    "slot 31 localized names",
+    "slot 35 record manifest/payload",
+    "slot 36 special-player pool names",
+    "slot 40 special-team lineups"
+  ],
+  "caveats": [
+    "Drive file bytes not verified: Google Drive connector was unavailable.",
+    "Hugging Face write-repos permission is not granted in the connected OAuth token.",
+    "GitHub binary replacement is not complete.",
+    "Do not merge slot 36 PlayerIDs into the slot 26 main-player namespace."
+  ]
 }
