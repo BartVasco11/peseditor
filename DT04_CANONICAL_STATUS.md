@@ -1,20 +1,60 @@
-# Canonical PES 2013 dt04.img — status
+# Canonical PES 2013 dt04.img — status (2026-12-01)
 
-This manifest records the canonical binary identified in the forensic workspace.
+## Current canonical binary identity
 
-- Canonical filename: `dt04.img`
-- Length: `10,121,216` bytes
-- SHA-256: `edf4ba7651b66e8fe8ab158c8bbc43b0d7ae7838e4b60b4457976c51698d248e`
-- Git blob SHA-1 for the canonical bytes: `18ac644fca5c0f008eb288e28ce9c657686d2c54`
-- Source filename received for this canonical artifact: `dt04(1).img`
+- Filename: `dt04.img`
+- Size: `10,131,456` bytes
+- SHA-256: `a96bc610a85a67387ccb2c7d5a043ad45c7e767a9553a353bc82d1c024b85945`
+- AFS version: `80`
+- AFS entries: `80` declared, `79` non-empty
+- Source: user-provided file attached to the working session.
+- Google Drive reference: [dt04.img](https://drive.google.com/file/d/17Z5l8Giym8Z0c6cHnKCGlIKEwreMJPOl/view?usp=drive_link)
+- Drive-byte verification: **not completed**. The Google Drive connector was not enabled in the current gateway; the URL and Drive file ID are recorded in Supabase, but the file was not downloaded from Drive.
+- The SHA-256 above matches the canonical binary examined in the preceding working session.
 
-## Important: binary replacement is still pending
+## Supabase ingestion status
 
-The existing root-level `dt04.img` in this repository is **not** confirmed to be the canonical file above. Its current Git blob SHA was observed as:
+Supabase project: `PES` (`mdsjgjtlpieprfgzpigf`).
 
-- Repository `BartVasco11/peseditor`: `ee4a24f61eedc79b2bbc7c772314526eea19a280`
-- Repository `BartVasco11/PES-programs5`: `433de9e95856cfab3c543d616b1263df69024834`
+Verified complete:
+- Main player-pool name/name-on-shirt updates: 57 rows in each of `public.pes`, `public."dt04.img players"`, `public."Lista de Jogadores"`, and `public.players`.
+- Historical `public.pes_backup` retained unchanged.
+- DENMARK (TeamID 15) lineup refreshed from slot 32: 26 rows, with private snapshots and audit rows.
+- Slot 34 league membership reconciled against the 23-group slot 34: nine TeamIDs moved into League 19, TeamID 366 moved from League 9 to League 16, and TeamID 2472 was retained in team details but unassigned because it is absent from all current slot 34 groups.
+- League membership and team-detail rows were snapshotted before the reconciliation.
+- Slot 32 League 19 roster set materialized in `public.dt04_team_lineups`: 38 teams, 1,216 positions, 1,001 active PlayerIDs and 215 empty positions. All 1,001 active PlayerIDs resolve to the main `public.pes` pool, with no duplicate IDs in this group and no missing player-name resolutions.
 
-Both differ from the canonical Git blob SHA. Do not treat either existing binary as canonical. No binary was overwritten by this manifest update.
+Not yet complete:
+- Slot 36 special player pool names/metadata and slot 40 roster-to-pool joins.
+- Slot 31 multilingual team-name records.
+- Slot 30 and slot 35 opaque TeamID-indexed record payloads.
+- Slots 30/35 are not interpreted as formation or tactic attributes: only TeamID, record index, byte length, record hash and changed/not-changed status are safe to ingest until the field layout is established.
 
-The canonical binary must replace the root-level `dt04.img` only after an exact byte upload and post-upload SHA-256 verification. Until then, this manifest is the source-of-truth checksum record, not the binary itself.
+## Binary layouts established from the current source
+
+| AFS slot | Current layout | Notes |
+|---|---|---|
+| 26 | 32-byte header + 7,940 × 228-byte player records | 7,939 active players and one DUMMY record |
+| 30 | 32-byte header + 326 × 132-byte records + 8-byte trailer | 5 records differ from V3.14; field semantics remain opaque |
+| 31 | 32-byte header + 341 × 1,460-byte records + 12-byte trailer | 20 localized name fields of 72 bytes plus a 20-byte trailer; localized text unchanged; trailer deltas on TeamIDs 22, 1128 and 1978 |
+| 32 | 32-byte header + 340 × 164-byte records | 38 League 19 rosters; each record contains 32 PlayerIDs and 32 shirt bytes |
+| 34 | 1,120-byte group directory | 23 groups; League 19 group maps to the 38 TeamIDs in slot 40 |
+| 35 | 32-byte header + 330 × 316-byte records + 8-byte trailer | 13 records differ from V3.14; field semantics remain opaque |
+| 36 | 32-byte header + 1,000 × 228-byte player records | Separate special-player namespace: DUMMY plus 999 active records |
+| 40 | 32-byte header + 38 × 164-byte records + 8-byte trailer | 38 special-team rosters, each with 32 PlayerIDs and 32 shirt bytes |
+
+The slot 36 special namespace must not be merged into the main player pool in slot 26. Numeric IDs can overlap between the two namespaces.
+
+## Other services
+
+- GitHub repository manifests are being refreshed. The binary itself is **not** replaced in GitHub: the binary upload path was not completed.
+- Hugging Face account is authenticated as `BartVasco` and is an admin of org `PESEditor`, but the available token scopes are read-only (`read-repos`, no `write-repos`) and repository-search tools are disabled in the current gateway. No Hugging Face dataset/model was changed.
+- Lovable project code was not changed in the preceding run because the workspace had no credits. This status file does not claim otherwise.
+
+## Safety and provenance
+
+- Do not use old binary blobs as current canonical source.
+- Do not overwrite historical `pes_backup` or legacy reports.
+- Do not reinterpret opaque slot 30/35 payloads without a verified field map.
+- Keep special slot 36 IDs separate from main slot 26 IDs.
+- Every imported row should retain this source SHA-256 and a source-slot/record index wherever applicable.
