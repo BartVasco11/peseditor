@@ -1,3 +1,5 @@
+> **LEGACY / NOT CURRENT FOR THE 2026-12-01 CANONICAL SOURCE.** This report is a historical analysis dated 2026-04-19 of a different `dt04.img` (10,121,216 bytes; 2,048 AFS entries). The current canonical binary is 10,131,456 bytes, SHA-256 `a96bc610a85a67387ccb2c7d5a043ad45c7e767a9553a353bc82d1c024b85945`, with 80 AFS entries. Do not use the old 2,048-entry resource counts or its old binary fingerprint as current training labels. See [DT04_CANONICAL_STATUS.md](DT04_CANONICAL_STATUS.md) and the current `dt04_report.json` for verified current metadata. The historical report below is preserved verbatim.
+
 # Relatório de Análise dt04.img para Treinamento de IAs
 
 ## Sumário Executivo
