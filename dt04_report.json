@@ -9,7 +9,11 @@
     "afs_entry_count": 80,
     "nonempty_entries": 79,
     "source_drive_file_id": "17Z5l8Giym8Z0c6cHnKCGlIKEwreMJPOl",
-    "drive_download_verified": false
+    "drive_download_verified": true,
+    "drive_verified_at": "2026-12-01",
+    "supabase_ingestion_status": "complete",
+    "supabase_storage_path": "dt04-canonical-source/a96bc610a85a67387ccb2c7d5a043ad45c7e767a9553a353bc82d1c024b85945/dt04.img",
+    "source_not_overwritten": true
   },
   "slots": {
     "26": {
@@ -24,8 +28,8 @@
       "record_size": 132,
       "records": 326,
       "trailer_bytes": 8,
-      "changed_records_vs_v314": 5,
-      "semantics": "opaque TeamID-indexed records; no field semantics asserted"
+      "table": "public.dt04_canonical_slot30_records",
+      "status": "raw TeamID-indexed records archived; field semantics opaque"
     },
     "31": {
       "header_bytes": 32,
@@ -34,12 +38,9 @@
       "trailer_bytes": 12,
       "localized_name_fields": 20,
       "localized_name_field_bytes": 72,
-      "record_trailer_bytes": 20,
-      "changed_trailer_team_ids": [
-        22,
-        1128,
-        1978
-      ]
+      "code_fragment_bytes": 12,
+      "trailing_bytes": 8,
+      "table": "public.dt04_canonical_team_names"
     },
     "32": {
       "header_bytes": 32,
@@ -47,8 +48,19 @@
       "records": 340,
       "league19_team_records": 38,
       "roster_slots_per_team": 32,
-      "regular_roster_active_slots": 1001,
-      "regular_roster_empty_slots": 215
+      "league19_active_slots": 1001,
+      "league19_empty_slots": 215,
+      "operational_table": "public.dt04_team_lineups",
+      "operational_namespace": "dt04.slot26",
+      "operational_rows": 1216,
+      "player_id_matches": 1216,
+      "active_shirt_matches": 1001,
+      "missing_main_pool_players": 0
+    },
+    "33": {
+      "status": "four TeamID-indexed subtables stored as raw hex",
+      "team_rows": 341,
+      "table": "public.dt04_canonical_team_metadata"
     },
     "34": {
       "directory_bytes": 1120,
@@ -60,28 +72,38 @@
       "record_size": 316,
       "records": 330,
       "trailer_bytes": 8,
-      "changed_records_vs_v314": 13,
-      "semantics": "opaque TeamID-indexed records; no field semantics asserted"
+      "table": "public.dt04_canonical_slot35_records",
+      "status": "raw TeamID-indexed records archived; field semantics opaque"
     },
     "36": {
       "header_bytes": 32,
       "record_size": 228,
       "records_including_dummy": 1000,
       "active_players": 999,
-      "namespace": "special-player pool; separate from slot 26"
+      "dummy_records": 1,
+      "namespace": "dt04.slot36",
+      "table": "public.dt04_special_player_pool"
     },
     "40": {
       "header_bytes": 32,
       "record_size": 164,
       "records": 38,
       "trailer_bytes": 8,
+      "teams": 38,
       "roster_slots_per_team": 32,
-      "teams_mapped_to_slot34_group": 19
+      "active_slots": 999,
+      "empty_slots": 217,
+      "unique_active_player_refs": 999,
+      "namespace": "dt04.slot36",
+      "table": "public.dt04_libertadores_rosters",
+      "missing_pool_references": 0,
+      "teams_missing_crosswalk": 0,
+      "ordinal_mapping_warning": "Ordinal association of the 38 candidates is not historical equivalence between clubs."
     }
   },
   "supabase": {
     "project_id": "mdsjgjtlpieprfgzpigf",
-    "status": "partial_ingestion",
+    "status": "complete_canonical_ingestion",
     "name_updates": {
       "tables": [
         "public.pes",
@@ -105,19 +127,49 @@
       "team366_moved_to_league16": 1,
       "team2472_unassigned": 1
     },
-    "historical_pes_backup_preserved": true
+    "historical_pes_backup_preserved": true,
+    "source_archive": "dt04-canonical-source/a96bc610a85a67387ccb2c7d5a043ad45c7e767a9553a353bc82d1c024b85945/dt04.img",
+    "canonical_tables": [
+      "dt04_canonical_imports",
+      "dt04_canonical_slot_payloads",
+      "dt04_canonical_team_names",
+      "dt04_canonical_team_metadata",
+      "dt04_canonical_slot30_records",
+      "dt04_canonical_team_rosters",
+      "dt04_canonical_slot35_records",
+      "dt04_special_player_pool",
+      "dt04_libertadores_rosters"
+    ],
+    "slot32_operational_lineups": {
+      "table": "public.dt04_team_lineups",
+      "teams": 38,
+      "rows": 1216,
+      "active_slots": 1001,
+      "empty_slots": 215,
+      "namespace": "dt04.slot26",
+      "backup_rows": 1216
+    },
+    "slot40_special_lineups": {
+      "table": "public.dt04_libertadores_rosters",
+      "teams": 38,
+      "rows": 1216,
+      "active_slots": 999,
+      "empty_slots": 217,
+      "unique_players": 999,
+      "namespace": "dt04.slot36",
+      "unresolved_player_refs": 0,
+      "backup_of_superseded_overlay_rows": 1216
+    },
+    "historical_pes_backup_rows": 7939,
+    "historical_pes_backup_md5": "cb97120a3a24b08b64071acc0345588e"
   },
-  "not_yet_ingested": [
-    "slot 30 record manifest/payload",
-    "slot 31 localized names",
-    "slot 35 record manifest/payload",
-    "slot 36 special-player pool names",
-    "slot 40 special-team lineups"
-  ],
+  "not_yet_ingested": [],
   "caveats": [
-    "Drive file bytes not verified: Google Drive connector was unavailable.",
-    "Hugging Face write-repos permission is not granted in the connected OAuth token.",
-    "GitHub binary replacement is not complete.",
-    "Do not merge slot 36 PlayerIDs into the slot 26 main-player namespace."
+    "Slot 30 and slot 35 field semantics remain opaque; raw TeamID-indexed records, hashes and payloads are archived without guessed meanings.",
+    "Slot 36 PlayerIDs are a separate namespace from slot 26; numeric IDs overlap.",
+    "The 38 candidate ordinal association is not historical equivalence between clubs.",
+    "No live PES 2013 execution test was performed during this database-ingestion task.",
+    "Hugging Face repository update is blocked by the connected OAuth token's read-only scopes.",
+    "The Lovable static player files and two uppercase table references require a separate code/data sync."
   ]
 }
