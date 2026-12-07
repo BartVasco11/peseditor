@@ -2,7 +2,7 @@
 
 import { DefaultChatTransport } from 'ai';
 import { useChat } from '@ai-sdk/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { ChatHeader } from '@/components/chat-header';
 import type { Vote } from '@/lib/db/schema';
@@ -44,6 +44,11 @@ export function Chat({
     chatId: id,
     initialVisibilityType,
   });
+  const visibilityTypeRef = useRef(visibilityType);
+
+  useEffect(() => {
+    visibilityTypeRef.current = visibilityType;
+  }, [visibilityType]);
 
   const { mutate } = useSWRConfig();
   const { setDataStream } = useDataStream();
@@ -72,7 +77,7 @@ export function Chat({
             id,
             message: messages.at(-1),
             selectedChatModel: initialChatModel,
-            selectedVisibilityType: visibilityType,
+            selectedVisibilityType: visibilityTypeRef.current,
             ...body,
           },
         };
@@ -132,7 +137,7 @@ export function Chat({
         <ChatHeader
           chatId={id}
           selectedModelId={initialChatModel}
-          selectedVisibilityType={initialVisibilityType}
+          selectedVisibilityType={visibilityType}
           isReadonly={isReadonly}
           session={session}
         />
