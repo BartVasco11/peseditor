@@ -6,7 +6,6 @@ import { auth } from '@/app/(auth)/auth';
 import {
   deleteMessagesByChatIdAfterTimestamp,
   getChatById,
-  getMessageById,
   updateChatVisiblityById,
 } from '@/lib/db/queries';
 import type { VisibilityType } from '@/components/visibility-selector';
@@ -43,25 +42,8 @@ export async function deleteTrailingMessages({ id }: { id: string }) {
     throw new ChatSDKError('unauthorized:chat');
   }
 
-  const [selectedMessage] = await getMessageById({ id });
-
-  if (!selectedMessage) {
-    throw new ChatSDKError('not_found:chat');
-  }
-
-  const chat = await getChatById({ id: selectedMessage.chatId });
-
-  if (!chat) {
-    throw new ChatSDKError('not_found:chat');
-  }
-
-  if (chat.userId !== session.user.id) {
-    throw new ChatSDKError('forbidden:chat');
-  }
-
   await deleteMessagesByChatIdAfterTimestamp({
-    chatId: selectedMessage.chatId,
-    timestamp: selectedMessage.createdAt,
+    messageId: id,
     userId: session.user.id,
   });
 }
@@ -77,6 +59,18 @@ export async function updateChatVisibility({
 
   if (!session?.user) {
     throw new ChatSDKError('unauthorized:chat');
+  }
+
+  const chat = await getChatById({ id: chatId });
+
+  // A new chat is a client-side draft until its first message is saved.
+  // Its selected visibility is sent with that first message instead.
+  if (!chat) {
+    return;
+  }
+
+  if (chat.userId !== session.user.id) {
+    throw new ChatSDKError('forbidden:chat');
   }
 
   await updateChatVisiblityById({
