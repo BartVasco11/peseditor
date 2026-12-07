@@ -39,7 +39,15 @@ import { ChatSDKError } from '../errors';
 // https://authjs.dev/reference/adapter/drizzle
 
 // biome-ignore lint: Forbidden non-null assertion.
-const client = postgres(process.env.POSTGRES_URL!);
+const databaseUrl =
+  process.env.PES_APP_DATABASE_URL ??
+  (process.env.NODE_ENV !== 'production' ? process.env.POSTGRES_URL : undefined);
+
+if (!databaseUrl) {
+  throw new Error('PES_APP_DATABASE_URL is required in production');
+}
+
+const client = postgres(databaseUrl);
 const db = drizzle(client);
 
 export async function getUser(email: string): Promise<Array<User>> {
