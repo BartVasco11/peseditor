@@ -9,6 +9,7 @@ import {
   type ChatHistory,
 } from '@/components/sidebar-history';
 import type { VisibilityType } from '@/components/visibility-selector';
+import { toast } from '@/components/toast';
 
 export function useChatVisibility({
   chatId,
@@ -31,18 +32,32 @@ export function useChatVisibility({
   const visibilityType = useMemo(() => {
     if (!history) return localVisibility;
     const chat = history.chats.find((chat) => chat.id === chatId);
-    if (!chat) return 'private';
+    if (!chat) return localVisibility;
     return chat.visibility;
   }, [history, chatId, localVisibility]);
 
-  const setVisibilityType = (updatedVisibilityType: VisibilityType) => {
-    setLocalVisibility(updatedVisibilityType);
-    mutate(unstable_serialize(getChatHistoryPaginationKey));
+  const setVisibilityType = async (updatedVisibilityType: VisibilityType) => {
+    const previousVisibility = visibilityType;
 
-    updateChatVisibility({
-      chatId: chatId,
-      visibility: updatedVisibilityType,
-    });
+    setLocalVisibility(updatedVisibilityType);
+
+    try {
+      await updateChatVisibility({
+        chatId,
+        visibility: updatedVisibilityType,
+      });
+
+      await mutate(unstable_serialize(getChatHistoryPaginationKey));
+    } catch (error) {
+      setLocalVisibility(previousVisibility);
+      toast({
+        type: 'error',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Unable to update chat visibility. Please try again.',
+      });
+    }
   };
 
   return { visibilityType, setVisibilityType };

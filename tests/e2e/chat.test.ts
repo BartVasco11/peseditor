@@ -151,6 +151,22 @@ test.describe('Chat activity', () => {
     expect(assistantMessage.content).toContain("It's just blue duh!");
   });
 
+  test('persists visibility selected on a new chat draft', async ({ page }) => {
+    const visibilitySelector = page.getByTestId('visibility-selector');
+
+    await visibilitySelector.click();
+    await page.getByTestId('visibility-selector-item-public').click();
+    await expect(visibilitySelector).toContainText('Public');
+
+    await chatPage.sendUserMessage('Why is grass green?');
+    await chatPage.isGenerationComplete();
+
+    await page.reload();
+    await expect(page.getByTestId('visibility-selector')).toContainText(
+      'Public',
+    );
+  });
+
   test('auto-scrolls to bottom after submitting new messages', async () => {
     test.fixme();
     await chatPage.sendMultipleMessages(5, (i) => `filling message #${i}`);

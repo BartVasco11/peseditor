@@ -1,9 +1,5 @@
-import {
-  customProvider,
-  extractReasoningMiddleware,
-  wrapLanguageModel,
-} from 'ai';
-import { xai } from '@ai-sdk/xai';
+import { customProvider } from 'ai';
+import { createXai, xai } from '@ai-sdk/xai';
 import {
   artifactModel,
   chatModel,
@@ -11,6 +7,11 @@ import {
   titleModel,
 } from './models.test';
 import { isTestEnvironment } from '../constants';
+
+const groqCompatibleProvider = createXai({
+  apiKey: process.env.GROQ_API_KEY,
+  baseURL: 'https://api.groq.com/openai/v1',
+});
 
 export const myProvider = isTestEnvironment
   ? customProvider({
@@ -23,13 +24,10 @@ export const myProvider = isTestEnvironment
     })
   : customProvider({
       languageModels: {
-        'chat-model': xai('grok-2-vision-1212'),
-        'chat-model-reasoning': wrapLanguageModel({
-          model: xai('grok-3-mini-beta'),
-          middleware: extractReasoningMiddleware({ tagName: 'think' }),
-        }),
-        'title-model': xai('grok-2-1212'),
-        'artifact-model': xai('grok-2-1212'),
+        'chat-model': groqCompatibleProvider('openai/gpt-oss-120b'),
+        'chat-model-reasoning': groqCompatibleProvider('openai/gpt-oss-120b'),
+        'title-model': groqCompatibleProvider('openai/gpt-oss-120b'),
+        'artifact-model': groqCompatibleProvider('openai/gpt-oss-120b'),
       },
       imageModels: {
         'small-model': xai.imageModel('grok-2-image'),

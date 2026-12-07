@@ -2,12 +2,14 @@
 
 import { generateText, type UIMessage } from 'ai';
 import { cookies } from 'next/headers';
+import { auth } from '@/app/(auth)/auth';
 import {
   deleteMessagesByChatIdAfterTimestamp,
-  getMessageById,
+  getChatById,
   updateChatVisiblityById,
 } from '@/lib/db/queries';
 import type { VisibilityType } from '@/components/visibility-selector';
+import { ChatSDKError } from '@/lib/errors';
 import { myProvider } from '@/lib/ai/providers';
 
 export async function saveChatModelAsCookie(model: string) {
@@ -34,11 +36,15 @@ export async function generateTitleFromUserMessage({
 }
 
 export async function deleteTrailingMessages({ id }: { id: string }) {
-  const [message] = await getMessageById({ id });
+  const session = await auth();
+
+  if (!session?.user) {
+    throw new ChatSDKError('unauthorized:chat');
+  }
 
   await deleteMessagesByChatIdAfterTimestamp({
-    chatId: message.chatId,
-    timestamp: message.createdAt,
+    messageId: id,
+    userId: session.user.id,
   });
 }
 
@@ -49,5 +55,27 @@ export async function updateChatVisibility({
   chatId: string;
   visibility: VisibilityType;
 }) {
-  await updateChatVisiblityById({ chatId, visibility });
+  const session = await auth();
+
+  if (!session?.user) {
+    throw new ChatSDKError('unauthorized:chat');
+  }
+
+  const chat = await getChatById({ id: chatId });
+
+  // A new chat is a client-side draft until its first message is saved.
+  // Its selected visibility is sent with that first message instead.
+  if (!chat) {
+    return;
+  }
+
+  if (chat.userId !== session.user.id) {
+    throw new ChatSDKError('forbidden:chat');
+  }
+
+  await updateChatVisiblityById({
+    chatId,
+    visibility,
+    userId: session.user.id,
+  });
 }

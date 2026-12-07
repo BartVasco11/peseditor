@@ -13,6 +13,7 @@ import { deleteTrailingMessages } from '@/app/(chat)/actions';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import type { ChatMessage } from '@/lib/types';
 import { getTextFromMessage } from '@/lib/utils';
+import { toast } from '@/components/toast';
 
 export type MessageEditorProps = {
   message: ChatMessage;
@@ -80,27 +81,38 @@ export function MessageEditor({
           onClick={async () => {
             setIsSubmitting(true);
 
-            await deleteTrailingMessages({
-              id: message.id,
-            });
+            try {
+              await deleteTrailingMessages({
+                id: message.id,
+              });
 
-            setMessages((messages) => {
-              const index = messages.findIndex((m) => m.id === message.id);
+              setMessages((messages) => {
+                const index = messages.findIndex((m) => m.id === message.id);
 
-              if (index !== -1) {
-                const updatedMessage: ChatMessage = {
-                  ...message,
-                  parts: [{ type: 'text', text: draftContent }],
-                };
+                if (index !== -1) {
+                  const updatedMessage: ChatMessage = {
+                    ...message,
+                    parts: [{ type: 'text', text: draftContent }],
+                  };
 
-                return [...messages.slice(0, index), updatedMessage];
-              }
+                  return [...messages.slice(0, index), updatedMessage];
+                }
 
-              return messages;
-            });
+                return messages;
+              });
 
-            setMode('view');
-            regenerate();
+              setMode('view');
+              regenerate();
+            } catch (error) {
+              setIsSubmitting(false);
+              toast({
+                type: 'error',
+                description:
+                  error instanceof Error
+                    ? error.message
+                    : 'Unable to edit this message. Please try again.',
+              });
+            }
           }}
         >
           {isSubmitting ? 'Sending...' : 'Send'}

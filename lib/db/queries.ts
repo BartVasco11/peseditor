@@ -41,7 +41,9 @@ import { ChatSDKError } from '../errors';
 // biome-ignore lint: Forbidden non-null assertion.
 const databaseUrl =
   process.env.PES_APP_DATABASE_URL ??
-  (process.env.NODE_ENV !== 'production' ? process.env.POSTGRES_URL : undefined);
+  (process.env.NODE_ENV !== 'production'
+    ? process.env.POSTGRES_URL
+    : undefined);
 
 if (!databaseUrl) {
   throw new Error('PES_APP_DATABASE_URL is required in production');
@@ -229,6 +231,22 @@ export async function saveMessages({
   try {
     return await db.insert(message).values(messages);
   } catch (error) {
+    // Log PostgreSQL diagnostics without logging message contents or user data.
+    const dbError = error as {
+      code?: string;
+      constraint_name?: string;
+      table_name?: string;
+      column_name?: string;
+      severity?: string;
+    };
+    console.error('saveMessages database insert failed', {
+      name: error instanceof Error ? error.name : 'UnknownError',
+      code: dbError?.code,
+      constraint: dbError?.constraint_name,
+      table: dbError?.table_name,
+      column: dbError?.column_name,
+      severity: dbError?.severity,
+    });
     throw new ChatSDKError('bad_request:database', 'Failed to save messages');
   }
 }
@@ -428,36 +446,70 @@ export async function getMessageById({ id }: { id: string }) {
 }
 
 export async function deleteMessagesByChatIdAfterTimestamp({
-  chatId,
-  timestamp,
+  messageId,
+  userId,
 }: {
-  chatId: string;
-  timestamp: Date;
+  messageId: string;
+  userId: string;
 }) {
   try {
-    const messagesToDelete = await db
-      .select({ id: message.id })
-      .from(message)
-      .where(
-        and(eq(message.chatId, chatId), gte(message.createdAt, timestamp)),
-      );
+    return await db.transaction(async (tx) => {
+      // Resolve the selected message and lock its owning chat in one query.
+      // A concurrent delete/recreate with a different owner cannot pass this
+      // predicate, and the lock prevents the chat row changing before cleanup.
+      const [selectedMessage] = await tx
+        .select({
+          chatId: message.chatId,
+          createdAt: message.createdAt,
+        })
+        .from(message)
+        .innerJoin(chat, eq(message.chatId, chat.id))
+        .where(and(eq(message.id, messageId), eq(chat.userId, userId)))
+        .for('update', { of: chat });
 
-    const messageIds = messagesToDelete.map((message) => message.id);
+      if (!selectedMessage) {
+        throw new ChatSDKError('forbidden:chat');
+      }
 
-    if (messageIds.length > 0) {
-      await db
+      const messagesToDelete = await tx
+        .select({ id: message.id })
+        .from(message)
+        .where(
+          and(
+            eq(message.chatId, selectedMessage.chatId),
+            gte(message.createdAt, selectedMessage.createdAt),
+          ),
+        );
+
+      const messageIds = messagesToDelete.map((item) => item.id);
+
+      if (messageIds.length === 0) {
+        return;
+      }
+
+      await tx
         .delete(vote)
         .where(
-          and(eq(vote.chatId, chatId), inArray(vote.messageId, messageIds)),
+          and(
+            eq(vote.chatId, selectedMessage.chatId),
+            inArray(vote.messageId, messageIds),
+          ),
         );
 
-      return await db
+      return await tx
         .delete(message)
         .where(
-          and(eq(message.chatId, chatId), inArray(message.id, messageIds)),
+          and(
+            eq(message.chatId, selectedMessage.chatId),
+            inArray(message.id, messageIds),
+          ),
         );
-    }
+    });
   } catch (error) {
+    if (error instanceof ChatSDKError) {
+      throw error;
+    }
+
     throw new ChatSDKError(
       'bad_request:database',
       'Failed to delete messages by chat id after timestamp',
@@ -468,13 +520,28 @@ export async function deleteMessagesByChatIdAfterTimestamp({
 export async function updateChatVisiblityById({
   chatId,
   visibility,
+  userId,
 }: {
   chatId: string;
   visibility: 'private' | 'public';
+  userId: string;
 }) {
   try {
-    return await db.update(chat).set({ visibility }).where(eq(chat.id, chatId));
+    const [updatedChat] = await db
+      .update(chat)
+      .set({ visibility })
+      .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+      .returning({ id: chat.id });
+
+    if (!updatedChat) {
+      throw new ChatSDKError('forbidden:chat');
+    }
+
+    return updatedChat;
   } catch (error) {
+    if (error instanceof ChatSDKError) {
+      throw error;
+    }
     throw new ChatSDKError(
       'bad_request:database',
       'Failed to update chat visibility by id',

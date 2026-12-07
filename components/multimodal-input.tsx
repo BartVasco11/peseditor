@@ -323,6 +323,7 @@ function PureMultimodalInput({
             <StopButton stop={stop} setMessages={setMessages} />
           ) : (
             <PromptInputSubmit
+              data-testid="send-button"
               status={status}
               disabled={!input.trim() || uploadQueue.length > 0}
               className="bg-primary hover:bg-primary/90 text-primary-foreground size-8"
