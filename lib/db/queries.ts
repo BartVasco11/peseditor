@@ -231,6 +231,22 @@ export async function saveMessages({
   try {
     return await db.insert(message).values(messages);
   } catch (error) {
+    // Log PostgreSQL diagnostics without logging message contents or user data.
+    const dbError = error as {
+      code?: string;
+      constraint_name?: string;
+      table_name?: string;
+      column_name?: string;
+      severity?: string;
+    };
+    console.error('saveMessages database insert failed', {
+      name: error instanceof Error ? error.name : 'UnknownError',
+      code: dbError?.code,
+      constraint: dbError?.constraint_name,
+      table: dbError?.table_name,
+      column: dbError?.column_name,
+      severity: dbError?.severity,
+    });
     throw new ChatSDKError('bad_request:database', 'Failed to save messages');
   }
 }
