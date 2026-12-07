@@ -13,7 +13,7 @@ export async function middleware(request: NextRequest) {
     return new Response('pong', { status: 200 });
   }
 
-  if (pathname.startsWith('/api/auth')) {
+  if (pathname.startsWith('/api/auth') || pathname === '/guest-signin') {
     return NextResponse.next();
   }
 
@@ -27,7 +27,7 @@ export async function middleware(request: NextRequest) {
     const redirectUrl = encodeURIComponent(request.url);
 
     return NextResponse.redirect(
-      new URL(`/api/auth/guest?redirectUrl=${redirectUrl}`, request.url),
+      new URL(`/guest-signin?redirectUrl=${redirectUrl}`, request.url),
     );
   }
 
