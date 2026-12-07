@@ -4,9 +4,7 @@ import { getToken } from 'next-auth/jwt';
 import { NextResponse } from 'next/server';
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const redirectUrl = searchParams.get('redirectUrl') || '/';
-
+  const requestUrl = new URL(request.url);
   const token = await getToken({
     req: request,
     secret: process.env.AUTH_SECRET,
@@ -17,5 +15,14 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL('/', request.url));
   }
 
-  return signIn('guest', { redirect: true, redirectTo: redirectUrl });
+  const requestedUrl = requestUrl.searchParams.get('redirectUrl') || '/';
+  const target = new URL(requestedUrl, requestUrl.origin);
+  const redirectTo =
+    target.origin === requestUrl.origin &&
+    !target.pathname.startsWith('/api/auth') &&
+    target.pathname !== '/guest-signin'
+      ? `${target.pathname}${target.search}${target.hash}`
+      : '/';
+
+  return signIn('guest', { redirect: true, redirectTo });
 }
