@@ -51,7 +51,7 @@ export const imageArtifact = new Artifact({
       description: 'Copy image to clipboard',
       onClick: ({ content }) => {
         const img = new Image();
-        img.src = `data:image/png;base64,${content}`;
+        img.src = `data:image/jpeg;base64,${content}`;
 
         img.onload = () => {
           const canvas = document.createElement('canvas');

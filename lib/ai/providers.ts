@@ -1,5 +1,5 @@
 import { customProvider } from 'ai';
-import { createXai, xai } from '@ai-sdk/xai';
+import { createXai } from '@ai-sdk/xai';
 import {
   artifactModel,
   chatModel,
@@ -7,6 +7,7 @@ import {
   titleModel,
 } from './models.test';
 import { isTestEnvironment } from '../constants';
+import { pollinationsImageModel } from './pollinations-image-model';
 
 const groqCompatibleProvider = createXai({
   apiKey: process.env.GROQ_API_KEY,
@@ -30,6 +31,6 @@ export const myProvider = isTestEnvironment
         'artifact-model': groqCompatibleProvider('openai/gpt-oss-120b'),
       },
       imageModels: {
-        'small-model': xai.imageModel('grok-2-image'),
+        'small-model': pollinationsImageModel,
       },
     });
