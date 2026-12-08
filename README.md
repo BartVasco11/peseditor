@@ -24,7 +24,7 @@
 - [AI SDK](https://sdk.vercel.ai/docs)
   - Unified API for generating text, structured objects, and tool calls with LLMs
   - Hooks for building dynamic chat and generative user interfaces
-  - Groq for text generation and Vercel AI Gateway for image generation
+  - Groq for text generation and Pollinations for free image generation
 - [shadcn/ui](https://ui.shadcn.com)
   - Styling with [Tailwind CSS](https://tailwindcss.com)
   - Component primitives from [Radix UI](https://radix-ui.com) for accessibility and flexibility
@@ -36,17 +36,17 @@
 
 ## Model Providers
 
-This project routes text generation through the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) and image generation through Vercel AI Gateway (`spacexai/grok-imagine-image`). Vercel deployments authenticate to AI Gateway with the project OIDC token, so no xAI provider key is required. For local development, configure `GROQ_API_KEY` and `AI_GATEWAY_API_KEY` in `.env.local`. AI Gateway usage is subject to the project budget and Vercel billing. Vercel requires a payment method on the account before Gateway credits can be used, including free credits.
+This project uses the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) for text and the Pollinations Classic image API for image artifacts. Image generation uses the free, rate-limited public endpoint and requires no API key, payment method, or Vercel AI Gateway account. Prompts are sent to Pollinations to generate the image. Do not include passwords, confidential material, or personal data in image prompts. Availability and throughput depend on its public service limits.
 
 ## Deploy Your Own
 
 To deploy this application to Vercel:
 
-Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY`, Auth.js, database, and storage settings. Vercel deployments use project OIDC for AI Gateway image generation.
+Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY`, Auth.js, database, and storage settings. Image generation does not require a paid AI provider key.
 
 ## Running locally
 
-Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` and `AI_GATEWAY_API_KEY` (for local image generation) along with the required Auth.js, database, and storage settings. Keep credentials marked as sensitive and scope them only to the environments that need them. On Vercel, the AI Gateway API key is replaced by project OIDC authentication.
+Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` along with the required Auth.js, database, and storage settings. Pollinations image generation requires no additional key or billing configuration.
 
 > Note: You should not commit your `.env` file or it will expose secrets that will allow others to control access to your various AI and authentication provider accounts.
 
