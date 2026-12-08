@@ -66,6 +66,17 @@ async function readBodyWithLimit(response: Response, maxBytes: number) {
   return body;
 }
 
+
+function createRequestSignal(
+  abortSignal: AbortSignal | undefined,
+  timeoutMs: number,
+) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return abortSignal
+    ? AbortSignal.any([abortSignal, timeoutSignal])
+    : timeoutSignal;
+}
+
 function decodeBase64(value: string) {
   if (value.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3)) {
     throw new Error('Cloudflare Workers AI returned an image that is too large.');
@@ -106,7 +117,7 @@ async function generateWithCloudflare({
           ...(seed === undefined ? {} : { seed }),
         }),
         cache: 'no-store',
-        signal: abortSignal,
+        signal: createRequestSignal(abortSignal, 20_000),
       },
     );
 
@@ -179,7 +190,7 @@ async function generateWithPollinations({
     method: 'GET',
     headers: { Accept: 'image/jpeg' },
     cache: 'no-store',
-    signal: abortSignal,
+    signal: createRequestSignal(abortSignal, 45_000),
   });
 
   if (!response.ok) {
