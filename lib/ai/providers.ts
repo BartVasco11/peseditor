@@ -1,5 +1,5 @@
 import { customProvider } from 'ai';
-import { createXai, xai } from '@ai-sdk/xai';
+import { gateway } from '@ai-sdk/gateway';
 import {
   artifactModel,
   chatModel,
@@ -7,11 +7,6 @@ import {
   titleModel,
 } from './models.test';
 import { isTestEnvironment } from '../constants';
-
-const groqCompatibleProvider = createXai({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: 'https://api.groq.com/openai/v1',
-});
 
 export const myProvider = isTestEnvironment
   ? customProvider({
@@ -24,12 +19,12 @@ export const myProvider = isTestEnvironment
     })
   : customProvider({
       languageModels: {
-        'chat-model': groqCompatibleProvider('openai/gpt-oss-120b'),
-        'chat-model-reasoning': groqCompatibleProvider('openai/gpt-oss-120b'),
-        'title-model': groqCompatibleProvider('openai/gpt-oss-120b'),
-        'artifact-model': groqCompatibleProvider('openai/gpt-oss-120b'),
+        'chat-model': gateway.languageModel('openai/gpt-oss-120b'),
+        'chat-model-reasoning': gateway.languageModel('openai/gpt-oss-120b'),
+        'title-model': gateway.languageModel('openai/gpt-oss-120b'),
+        'artifact-model': gateway.languageModel('openai/gpt-oss-120b'),
       },
       imageModels: {
-        'small-model': xai.imageModel('grok-2-image'),
+        'small-model': gateway.imageModel('spacexai/grok-imagine-image'),
       },
     });
