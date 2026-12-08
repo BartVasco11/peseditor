@@ -36,7 +36,7 @@
 
 ## Model Providers
 
-This project routes text generation through the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) and image generation through Vercel AI Gateway (`spacexai/grok-imagine-image`). Vercel deployments authenticate to AI Gateway with the project OIDC token, so no xAI provider key is required. For local development, configure `GROQ_API_KEY` and `AI_GATEWAY_API_KEY` in `.env.local`. AI Gateway usage is subject to the project budget and Vercel billing.
+This project routes text generation through the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) and image generation through Vercel AI Gateway (`spacexai/grok-imagine-image`). Vercel deployments authenticate to AI Gateway with the project OIDC token, so no xAI provider key is required. For local development, configure `GROQ_API_KEY` and `AI_GATEWAY_API_KEY` in `.env.local`. AI Gateway usage is subject to the project budget and Vercel billing. Vercel requires a payment method on the account before Gateway credits can be used, including free credits.
 
 ## Deploy Your Own
 
