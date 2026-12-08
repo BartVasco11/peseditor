@@ -38,7 +38,7 @@ export function ImageEditor({
             className={cn('w-full h-fit max-w-[800px]', {
               'p-0 md:p-20': !isInline,
             })}
-            src={`data:image/png;base64,${content}`}
+            src={`data:image/jpeg;base64,${content}`}
             alt={title}
           />
         </picture>

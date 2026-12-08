@@ -24,7 +24,7 @@
 - [AI SDK](https://sdk.vercel.ai/docs)
   - Unified API for generating text, structured objects, and tool calls with LLMs
   - Hooks for building dynamic chat and generative user interfaces
-  - Groq for text generation and Pollinations for free image generation
+  - Groq for text generation; Cloudflare Workers AI with a Pollinations free fallback for image generation
 - [shadcn/ui](https://ui.shadcn.com)
   - Styling with [Tailwind CSS](https://tailwindcss.com)
   - Component primitives from [Radix UI](https://radix-ui.com) for accessibility and flexibility
@@ -36,17 +36,17 @@
 
 ## Model Providers
 
-This project uses the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) for text and the Pollinations Classic image API for image artifacts. Image generation uses the free, rate-limited public endpoint and requires no API key, payment method, or Vercel AI Gateway account. Prompts are sent to Pollinations to generate the image. Do not include passwords, confidential material, or personal data in image prompts. Availability and throughput depend on its public service limits.
+This project uses the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) for text and free image providers for image artifacts. When `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are configured, image generation uses Cloudflare Workers AI FLUX.1 Schnell, which includes 10,000 free Neurons per day. If those optional credentials are absent or the free quota is unavailable, the app falls back to Pollinations Classic, a keyless but rate-limited public endpoint. Neither path requires Vercel AI Gateway or a paid provider plan. Image prompts are sent to the selected provider; do not include passwords, confidential material, or personal data in image prompts.
 
 ## Deploy Your Own
 
 To deploy this application to Vercel:
 
-Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY`, Auth.js, database, and storage settings. Image generation does not require a paid AI provider key.
+Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY`, Auth.js, database, and storage settings. Image generation does not require a paid AI provider key. Cloudflare credentials are optional; without them, the app uses the Pollinations fallback.
 
 ## Running locally
 
-Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` along with the required Auth.js, database, and storage settings. Pollinations image generation requires no additional key or billing configuration.
+Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` along with the required Auth.js, database, and storage settings. Pollinations fallback requires no additional key or billing configuration. To use the higher daily free quota from Cloudflare Workers AI, optionally configure `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
 
 > Note: You should not commit your `.env` file or it will expose secrets that will allow others to control access to your various AI and authentication provider accounts.
 

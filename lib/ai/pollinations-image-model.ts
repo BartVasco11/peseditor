@@ -3,6 +3,7 @@ import type { ImageModelV2 } from '@ai-sdk/provider';
 const DEFAULT_SIZE = { width: 1024, height: 1024 };
 const MAX_PROMPT_LENGTH = 2048;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const CLOUDFLARE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 
 function getDimensions(size: `${number}x${number}` | undefined) {
   if (!size) return DEFAULT_SIZE;
@@ -25,60 +26,158 @@ function getDimensions(size: `${number}x${number}` | undefined) {
   return { width, height };
 }
 
+function decodeBase64(value: string) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function generateWithCloudflare({
+  prompt,
+  seed,
+  abortSignal,
+}: {
+  prompt: string;
+  seed: number | undefined;
+  abortSignal: AbortSignal | undefined;
+}) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+
+  if (!accountId || !apiToken || !/^[a-f0-9]{32}$/i.test(accountId)) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${CLOUDFLARE_MODEL}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          prompt,
+          steps: 4,
+          ...(seed === undefined ? {} : { seed }),
+        }),
+        cache: 'no-store',
+        signal: abortSignal,
+      },
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `Cloudflare Workers AI returned HTTP ${response.status}; using the free fallback provider.`,
+      );
+      return null;
+    }
+
+    const payload = (await response.json()) as {
+      success?: boolean;
+      result?: { image?: string };
+    };
+    const base64 = payload.result?.image;
+
+    if (!payload.success || !base64) {
+      console.warn(
+        'Cloudflare Workers AI returned no image; using the free fallback provider.',
+      );
+      return null;
+    }
+
+    const image = decodeBase64(base64);
+    if (image.byteLength === 0 || image.byteLength > MAX_IMAGE_BYTES) {
+      console.warn(
+        'Cloudflare Workers AI returned an invalid image size; using the free fallback provider.',
+      );
+      return null;
+    }
+
+    return { image, modelId: 'flux-1-schnell' };
+  } catch (error) {
+    if (abortSignal?.aborted) throw error;
+    console.warn(
+      'Cloudflare Workers AI request failed; using the free fallback provider.',
+    );
+    return null;
+  }
+}
+
+async function generateWithPollinations({
+  prompt,
+  seed,
+  size,
+  abortSignal,
+}: {
+  prompt: string;
+  seed: number | undefined;
+  size: `${number}x${number}` | undefined;
+  abortSignal: AbortSignal | undefined;
+}) {
+  const { width, height } = getDimensions(size);
+  const url = new URL(
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}`,
+  );
+  url.searchParams.set('width', String(width));
+  url.searchParams.set('height', String(height));
+  url.searchParams.set('nologo', 'true');
+
+  if (seed !== undefined) {
+    url.searchParams.set('seed', String(seed));
+  }
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: { Accept: 'image/jpeg' },
+    cache: 'no-store',
+    signal: abortSignal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Free image provider is temporarily unavailable (HTTP ${response.status}).`,
+    );
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.startsWith('image/jpeg')) {
+    throw new Error('Free fallback provider returned an unsupported image format.');
+  }
+
+  const image = new Uint8Array(await response.arrayBuffer());
+  if (image.byteLength === 0 || image.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error('Free fallback provider returned an invalid image size.');
+  }
+
+  return { image, modelId: 'sana' };
+}
+
 export const pollinationsImageModel: ImageModelV2 = {
   specificationVersion: 'v2',
-  provider: 'pollinations',
-  modelId: 'sana',
+  provider: 'free-image-providers',
+  modelId: 'cloudflare-flux-1-schnell-with-pollinations-fallback',
   maxImagesPerCall: 1,
   async doGenerate({ prompt, n, size, seed, abortSignal }) {
     if (n !== 1) {
-      throw new Error('Pollinations image generation supports one image per request.');
+      throw new Error('Image generation supports one image per request.');
     }
 
     if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
       throw new Error(`Image prompts must contain 1 to ${MAX_PROMPT_LENGTH} characters.`);
     }
 
-    const { width, height } = getDimensions(size);
-    const url = new URL(
-      `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}`,
-    );
-    url.searchParams.set('width', String(width));
-    url.searchParams.set('height', String(height));
-    url.searchParams.set('nologo', 'true');
-
-    if (seed !== undefined) {
-      url.searchParams.set('seed', String(seed));
-    }
-
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'image/*' },
-      cache: 'no-store',
-      signal: abortSignal,
-    });
-
-    if (!response.ok) {
-      throw new Error(`Free image provider returned HTTP ${response.status}.`);
-    }
-
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.startsWith('image/')) {
-      throw new Error('Free image provider returned an invalid response type.');
-    }
-
-    const image = new Uint8Array(await response.arrayBuffer());
-    if (image.byteLength === 0 || image.byteLength > MAX_IMAGE_BYTES) {
-      throw new Error('Free image provider returned an invalid image size.');
-    }
+    const generated =
+      (await generateWithCloudflare({ prompt, seed, abortSignal })) ??
+      (await generateWithPollinations({ prompt, seed, size, abortSignal }));
 
     return {
-      images: [image],
+      images: [generated.image],
       warnings: [],
       response: {
         timestamp: new Date(),
-        modelId: 'sana',
-        headers: Object.fromEntries(response.headers.entries()),
+        modelId: generated.modelId,
+        headers: undefined,
       },
     };
   },
