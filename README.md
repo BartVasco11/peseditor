@@ -24,7 +24,7 @@
 - [AI SDK](https://sdk.vercel.ai/docs)
   - Unified API for generating text, structured objects, and tool calls with LLMs
   - Hooks for building dynamic chat and generative user interfaces
-  - Vercel AI Gateway for unified access to hosted text and image models
+  - Groq for text generation and xAI for image generation
 - [shadcn/ui](https://ui.shadcn.com)
   - Styling with [Tailwind CSS](https://tailwindcss.com)
   - Component primitives from [Radix UI](https://radix-ui.com) for accessibility and flexibility
@@ -36,17 +36,17 @@
 
 ## Model Providers
 
-This project uses [Vercel AI Gateway](https://vercel.com/ai-gateway) through the AI SDK. Text generation uses `openai/gpt-oss-120b`; image generation uses `spacexai/grok-imagine-image`. Vercel-hosted deployments authenticate with project OIDC, so provider-specific API keys are not required in Vercel. Local and self-hosted environments must provide `AI_GATEWAY_API_KEY`.
+This project routes text generation through the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) and image generation through xAI (`grok-2-image`). Configure `GROQ_API_KEY` and `XAI_API_KEY` as sensitive Vercel environment variables for the relevant deployment environments; local development uses the same credentials in `.env.local`. The application calls these providers directly and does not require Vercel AI Gateway billing.
 
 ## Deploy Your Own
 
 To deploy this application to Vercel:
 
-Connect this repository to Vercel, configure the required application environment variables, and enable project OIDC for AI Gateway.
+Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY` and `XAI_API_KEY`, for Preview and Production.
 
 ## Running locally
 
-Configure the variables [defined in `.env.example`](.env.example). For local development and self-hosting, set `AI_GATEWAY_API_KEY` from the [Vercel AI Gateway dashboard](https://vercel.com/ai-gateway) along with the required Auth.js, database, and storage settings. On Vercel-hosted deployments, enable project OIDC for AI Gateway and do not add provider API keys just for model access.
+Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` and `XAI_API_KEY` from their provider consoles along with the required Auth.js, database, and storage settings. Keep provider credentials marked as sensitive in Vercel and scope them only to the environments that need them.
 
 > Note: You should not commit your `.env` file or it will expose secrets that will allow others to control access to your various AI and authentication provider accounts.
 
