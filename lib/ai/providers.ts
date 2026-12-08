@@ -1,5 +1,6 @@
+import { gateway } from '@ai-sdk/gateway';
 import { customProvider } from 'ai';
-import { createXai, xai } from '@ai-sdk/xai';
+import { createXai } from '@ai-sdk/xai';
 import {
   artifactModel,
   chatModel,
@@ -30,6 +31,6 @@ export const myProvider = isTestEnvironment
         'artifact-model': groqCompatibleProvider('openai/gpt-oss-120b'),
       },
       imageModels: {
-        'small-model': xai.imageModel('grok-2-image'),
+        'small-model': gateway.imageModel('spacexai/grok-imagine-image'),
       },
     });

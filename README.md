@@ -36,17 +36,17 @@
 
 ## Model Providers
 
-This project routes text generation through the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) and image generation through xAI (`grok-2-image`). Configure `GROQ_API_KEY` and `XAI_API_KEY` as sensitive Vercel environment variables for the relevant deployment environments; local development uses the same credentials in `.env.local`. The application calls these providers directly and does not require Vercel AI Gateway billing.
+This project routes text generation through the Groq OpenAI-compatible API (`openai/gpt-oss-120b`) and image generation through Vercel AI Gateway (`spacexai/grok-imagine-image`). Vercel deployments authenticate to AI Gateway with the project OIDC token, so no xAI provider key is required. For local development, configure `GROQ_API_KEY` and `AI_GATEWAY_API_KEY` in `.env.local`. AI Gateway usage is subject to the project budget and Vercel billing.
 
 ## Deploy Your Own
 
 To deploy this application to Vercel:
 
-Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY` and `XAI_API_KEY`, for Preview and Production.
+Connect this repository to Vercel and configure the required application environment variables, including `GROQ_API_KEY`, Auth.js, database, and storage settings. Vercel deployments use project OIDC for AI Gateway image generation.
 
 ## Running locally
 
-Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` and `XAI_API_KEY` from their provider consoles along with the required Auth.js, database, and storage settings. Keep provider credentials marked as sensitive in Vercel and scope them only to the environments that need them.
+Configure the variables [defined in `.env.example`](.env.example). Set `GROQ_API_KEY` and `AI_GATEWAY_API_KEY` (for local image generation) along with the required Auth.js, database, and storage settings. Keep credentials marked as sensitive and scope them only to the environments that need them. On Vercel, the AI Gateway API key is replaced by project OIDC authentication.
 
 > Note: You should not commit your `.env` file or it will expose secrets that will allow others to control access to your various AI and authentication provider accounts.
 
