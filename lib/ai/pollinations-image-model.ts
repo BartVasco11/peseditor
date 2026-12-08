@@ -1,8 +1,9 @@
-import type { ImageModelV2 } from '@ai-sdk/provider';
+﻿import type { ImageModelV2 } from '@ai-sdk/provider';
 
 const DEFAULT_SIZE = { width: 1024, height: 1024 };
 const MAX_PROMPT_LENGTH = 2048;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_CLOUDFLARE_RESPONSE_BYTES = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 1024 * 1024;
 const CLOUDFLARE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 
 function getDimensions(size: `${number}x${number}` | undefined) {
@@ -26,7 +27,50 @@ function getDimensions(size: `${number}x${number}` | undefined) {
   return { width, height };
 }
 
+async function readBodyWithLimit(response: Response, maxBytes: number) {
+  const contentLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error('Image provider response exceeded the maximum allowed size.');
+  }
+
+  if (!response.body) return new Uint8Array();
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('Image provider response exceeded the maximum allowed size.');
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return body;
+}
+
 function decodeBase64(value: string) {
+  if (value.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3)) {
+    throw new Error('Cloudflare Workers AI returned an image that is too large.');
+  }
+
   const binary = atob(value);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
@@ -73,7 +117,11 @@ async function generateWithCloudflare({
       return null;
     }
 
-    const payload = (await response.json()) as {
+    const responseBody = await readBodyWithLimit(
+      response,
+      MAX_CLOUDFLARE_RESPONSE_BYTES,
+    );
+    const payload = JSON.parse(new TextDecoder().decode(responseBody)) as {
       success?: boolean;
       result?: { image?: string };
     };
@@ -145,9 +193,9 @@ async function generateWithPollinations({
     throw new Error('Free fallback provider returned an unsupported image format.');
   }
 
-  const image = new Uint8Array(await response.arrayBuffer());
-  if (image.byteLength === 0 || image.byteLength > MAX_IMAGE_BYTES) {
-    throw new Error('Free fallback provider returned an invalid image size.');
+  const image = await readBodyWithLimit(response, MAX_IMAGE_BYTES);
+  if (image.byteLength === 0) {
+    throw new Error('Free fallback provider returned an empty image.');
   }
 
   return { image, modelId: 'sana' };
