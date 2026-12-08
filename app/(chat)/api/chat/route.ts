@@ -172,7 +172,9 @@ export async function POST(request: Request) {
           system: `${systemPrompt({ selectedChatModel, requestHints })}${footballContext}`,
           messages: convertToModelMessages(uiMessages),
           stopWhen: stepCountIs(5),
-          experimental_activeTools:
+          toolChoice:
+            selectedChatModel === 'chat-model-reasoning' ? 'none' : 'auto',
+          activeTools:
             selectedChatModel === 'chat-model-reasoning'
               ? []
               : [
