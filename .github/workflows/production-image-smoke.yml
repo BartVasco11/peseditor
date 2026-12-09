@@ -1,10 +1,16 @@
 name: Production image generation smoke test
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/production-image-smoke.yml'
+      - 'playwright.production.config.ts'
+      - 'tests/production/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
   push:
     branches:
       - main
-      - test/production-image-generation-smoke
     paths:
       - '.github/workflows/production-image-smoke.yml'
       - 'playwright.production.config.ts'
