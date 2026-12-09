@@ -55,7 +55,9 @@ export async function upsertFootballDocument(
     };
   }
 
-  throw new Error('MongoDB did not confirm an insert or an existing duplicate.');
+  throw new Error(
+    'MongoDB did not confirm an insert or an existing duplicate.',
+  );
 }
 
 export const FOOTBALL_DOCUMENT_INDEXES = [

@@ -1,22 +1,19 @@
 # Football document ingestion (v1)
 
-## Scope
+## Purpose and boundaries
 
-This first version adds a server-side validation and normalization boundary for football knowledge sources. It does not crawl websites, write to canonical player tables, or persist documents.
+This feature stores source documents used to research football history and PES game data. It is separate from canonical player/staff records and does not write to Supabase.
 
-The endpoint is review-only by design. Successful requests return HTTP 202 with a normalized document and `persisted: false`. MongoDB persistence will be added through a dedicated server-only store adapter after the target database, collection, index, and duplicate policy are confirmed against the existing Atlas corpus.
+- Endpoint: `POST /api/football-ingestion`
+- Authentication: signed-in regular account; guest sessions are rejected.
+- Feature flag: `FOOTBALL_INGESTION_ENABLED=true`.
+- Request limit: 300 KB.
+- Runtime: Node.js (MongoDB official Node.js driver).
+- Database/collection: `PES.football_document_ingestion`.
 
-## Endpoint
+The feature flag and `MONGODB_URI` are configured only for the `feat/football-document-ingestion` Vercel Preview branch. Production is not enabled. The URI must use the dedicated `peseditor_ingestion_runtime` credential, scoped to `readWrite` on database `PES`; never use an Atlas organization administrator or `readWriteAnyDatabase` credential in application runtime.
 
-`POST /api/football-ingestion`
-
-Requirements:
-
-- authenticated regular account (guest sessions are rejected);
-- `FOOTBALL_INGESTION_ENABLED=true` in the target environment;
-- JSON request body no larger than 300 KB.
-
-The endpoint is disabled by default. No production environment variable is changed by this code change.
+The legacy `PES.football_documents` collection is not read, modified, migrated, or deleted by this workflow.
 
 ## Payload
 
@@ -41,30 +38,47 @@ Allowed providers: `firecrawl`, `jina`, `tavily`, `scrapingbee`, `manual`.
 
 Allowed corpora: `football_general`, `football_games`.
 
-## Normalization and safety
+## Validation and normalization
 
-- only HTTP(S) source URLs are accepted;
-- credentials in URLs and local/private/loopback destinations are rejected;
-- fragments are removed from source URLs;
-- content is normalized to NFC and LF line endings;
-- SHA-256 identity includes source URL, corpus, language, and normalized content;
-- historical dates and reference-period bounds are retained;
-- incoming content is always classified as `low` reliability and `unverified_source_content`.
+- Only HTTP(S) source URLs are accepted.
+- URL credentials, local/private/loopback destinations, and unsupported protocols are rejected.
+- URL fragments are removed.
+- Content is normalized to Unicode NFC and LF line endings.
+- SHA-256 identity includes normalized source URL, corpus, lowercase language, and normalized content.
+- Historical reference dates and period bounds are retained.
+- All new records start at reliability `low` and status `unverified_source_content`; ingestion does not imply verification.
 
-The current hash is source-sensitive: identical text from two different URLs is not silently collapsed into one source record.
+The hash is source-sensitive: identical text from different source URLs is not collapsed into one record.
 
-## Storage boundary
+## Persistence and indexes
 
-MongoDB Atlas is the intended document store, but this endpoint does not write to it yet. The existing Atlas corpus contains legacy records with different shapes and verification states. The repository contract is now implemented in `lib/ingestion/football-document-store.ts`: it uses an upsert with `$setOnInsert`, returns an explicit inserted/duplicate result, and fails closed if MongoDB confirms neither. Its index contract is a unique `contentHash` index plus lookup indexes for corpus/review state and source URL. Unit tests use a fake collection and do not touch a database. The application still has no MongoDB driver or Atlas runtime credential, and the connected Atlas MCP session is read-only; therefore the route remains review-only until the MongoDB write connection is enabled and configured. Do not write into existing `football_documents`; use a new `football_document_ingestion` collection. Do not write into existing `football_documents` until its legacy data and ownership semantics have been reconciled.
+The endpoint uses the official MongoDB Node.js driver through the server-only module `lib/ingestion/mongodb.ts`. A reusable connection pool connects to database `PES` and writes only to `football_document_ingestion`.
 
-Supabase remains read-only for this workflow. Player attribute records and definitive canonical versions are out of scope.
+Writes use `updateOne({ contentHash }, { $setOnInsert: document }, { upsert: true })`. The first captured record is preserved; later submissions with the same hash are reported as duplicates, not overwritten. A duplicate-key race is handled by confirming the existing hash.
+
+The build script runs `scripts/ensure-football-ingestion-indexes.ts` only when Vercel is building a Preview deployment from the exact feature branch. It checks for duplicate hashes before replacing the old non-unique hash index, creates the unique index, and verifies the returned index metadata has `unique: true`. It also creates the two lookup indexes. Outside that isolated Preview branch, the script is a no-op.
+
+The application repeats the index check before persistence as a runtime safety net. If duplicate hashes exist, or the database credential cannot create/drop indexes, persistence fails closed. This migration is limited to the dedicated ingestion collection.
+
+Required indexes:
+
+- `contentHash_unique`: `{ contentHash: 1 }`, **unique**.
+- `corpus_verification_collected`: `{ corpus: 1, verificationStatus: 1, collectedAt: -1 }`.
+- `sourceUrl_collected`: `{ sourceUrl: 1, collectedAt: -1 }`.
+
+Responses:
+- HTTP 201: new document inserted (`persisted: true`, `inserted: true`).
+- HTTP 200: content hash already existed (`persisted: true`, `duplicate: true`).
+- HTTP 400/401/413: invalid payload, unauthenticated/unauthorized caller, or oversized body.
+- HTTP 503: feature disabled or MongoDB/index/persistence unavailable.
+
+No crawler execution or automatic external fetch is triggered by this endpoint.
 
 ## Local validation
 
-Run the focused tests with:
-
 ```bash
+pnpm exec biome check app/api/football-ingestion/route.ts lib/ingestion/mongodb.ts lib/ingestion/football-document-store.ts
 pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
 ```
 
-No crawling job or persistent write is triggered by these tests.
+Unit tests use an in-memory fake collection; they do not connect to Atlas or write real documents.

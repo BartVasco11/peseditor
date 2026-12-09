@@ -2,7 +2,9 @@ import { auth } from '@/app/(auth)/auth';
 import {
   FootballDocumentValidationError,
   normalizeFootballDocument,
+  type NormalizedFootballDocument,
 } from '@/lib/ingestion/football-document';
+import { persistFootballDocument } from '@/lib/ingestion/mongodb';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -26,29 +28,25 @@ export async function POST(request: Request) {
 
   const rawBody = await request.text();
   if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
-    return NextResponse.json({ error: 'Request body exceeds 300 KB.' }, { status: 413 });
+    return NextResponse.json(
+      { error: 'Request body exceeds 300 KB.' },
+      { status: 413 },
+    );
   }
 
   let payload: unknown;
   try {
     payload = JSON.parse(rawBody);
   } catch {
-    return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Request body must be valid JSON.' },
+      { status: 400 },
+    );
   }
 
+  let document: NormalizedFootballDocument;
   try {
-    const document = normalizeFootballDocument(payload);
-
-    // Deliberately review-only: this endpoint validates and normalizes source material.
-    // Persistent MongoDB writes are not enabled until the dedicated store adapter is configured.
-    return NextResponse.json(
-      {
-        status: 'validated_pending_storage',
-        persisted: false,
-        document,
-      },
-      { status: 202 },
-    );
+    document = normalizeFootballDocument(payload);
   } catch (error) {
     if (error instanceof FootballDocumentValidationError) {
       return NextResponse.json(
@@ -64,6 +62,35 @@ export async function POST(request: Request) {
     }
 
     console.error('Football document ingestion validation failed.');
-    return NextResponse.json({ error: 'Unable to validate football document.' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Unable to validate football document.' },
+      { status: 500 },
+    );
+  }
+
+  try {
+    const result = await persistFootballDocument(document);
+
+    return NextResponse.json(
+      {
+        status: result.inserted ? 'persisted' : 'duplicate',
+        persisted: true,
+        inserted: result.inserted,
+        duplicate: result.duplicate,
+        documentId: result.documentId,
+        contentHash: result.contentHash,
+      },
+      { status: result.inserted ? 201 : 200 },
+    );
+  } catch (error) {
+    // Do not log connection strings, credentials, or submitted source content.
+    console.error(
+      'Football document persistence failed.',
+      error instanceof Error ? error.message : 'Unknown persistence error.',
+    );
+    return NextResponse.json(
+      { error: 'Unable to persist football document in MongoDB.' },
+      { status: 503 },
+    );
   }
 }
