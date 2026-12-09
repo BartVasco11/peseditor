@@ -55,7 +55,7 @@ The current hash is source-sensitive: identical text from two different URLs is 
 
 ## Storage boundary
 
-MongoDB Atlas is the intended document store, but this endpoint does not write to it yet. The existing Atlas corpus contains legacy records with different shapes and verification states. The next storage change must use a separate ingestion collection (or a reviewed schema migration), a unique index on `contentHash`, explicit duplicate handling, and a bounded write path. Do not write into existing `football_documents` until its legacy data and ownership semantics have been reconciled.
+MongoDB Atlas is the intended document store, but this endpoint does not write to it yet. The existing Atlas corpus contains legacy records with different shapes and verification states. The repository contract is now implemented in `lib/ingestion/football-document-store.ts`: it uses an upsert with `$setOnInsert`, returns an explicit inserted/duplicate result, and fails closed if MongoDB confirms neither. Its index contract is a unique `contentHash` index plus lookup indexes for corpus/review state and source URL. Unit tests use a fake collection and do not touch a database. The application still has no MongoDB driver or Atlas runtime credential, and the connected Atlas MCP session is read-only; therefore the route remains review-only until the MongoDB write connection is enabled and configured. Do not write into existing `football_documents`; use a new `football_document_ingestion` collection. Do not write into existing `football_documents` until its legacy data and ownership semantics have been reconciled.
 
 Supabase remains read-only for this workflow. Player attribute records and definitive canonical versions are out of scope.
 
@@ -64,7 +64,7 @@ Supabase remains read-only for this workflow. Player attribute records and defin
 Run the focused tests with:
 
 ```bash
-pnpm exec tsx --test tests/football-document-ingestion.test.ts
+pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
 ```
 
 No crawling job or persistent write is triggered by these tests.
