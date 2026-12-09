@@ -30,4 +30,4 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsx --test tests/football-document-ingestion.test.ts
+      - run: pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
