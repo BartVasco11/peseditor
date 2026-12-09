@@ -1,6 +1,12 @@
 name: Football ingestion tests
 
 on:
+  push:
+    branches: [feat/football-document-ingestion]
+    paths:
+      - 'lib/ingestion/**'
+      - 'tests/football-document-ingestion.test.ts'
+      - '.github/workflows/football-ingestion-tests.yml'
   pull_request:
     branches: [main]
     paths:
