@@ -134,7 +134,7 @@ export function normalizeFootballDocument(
 
   return {
     schemaVersion: 1,
-    documentId: \`football-doc:\${contentHash}\`,
+    documentId: 'football-doc:' + contentHash,
     contentHash,
     sourceUrl,
     sourceProvider: value.sourceProvider,
