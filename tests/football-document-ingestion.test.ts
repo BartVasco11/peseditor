@@ -10,7 +10,7 @@ const validInput = {
   sourceUrl: 'https://example.org/history/player?utm_source=test#section',
   sourceProvider: 'firecrawl',
   title: 'Historical player profile',
-  content: 'First paragraph.\r\nSecond paragraph.',
+  content: 'First paragraph.\\r\\nSecond paragraph.',
   language: 'PT-BR',
   corpus: 'football_general',
   sourceKind: 'historical_player_profile',
@@ -28,10 +28,31 @@ test('normalizes provenance and creates a deterministic content hash', () => {
   assert.equal(first.contentHash.length, 64);
   assert.equal(first.language, 'pt-br');
   assert.equal(first.sourceUrl, 'https://example.org/history/player?utm_source=test');
-  assert.equal(first.content, 'First paragraph.\nSecond paragraph.');
+  assert.equal(first.content, 'First paragraph.\\nSecond paragraph.');
   assert.equal(first.reliability, 'low');
   assert.equal(first.verificationStatus, 'unverified_source_content');
   assert.equal(first.referencePeriodStart, '1971-01-01');
+});
+
+test('accepts every configured football corpus', () => {
+  const corpora = [
+    'football_general',
+    'football_knowledge',
+    'football_games',
+    'football_players',
+    'football_staff',
+    'football_clubs',
+    'football_national_teams',
+    'football_organizations',
+    'football_competitions',
+  ];
+
+  for (const corpus of corpora) {
+    assert.equal(
+      normalizeFootballDocument({ ...validInput, corpus }).corpus,
+      corpus,
+    );
+  }
 });
 
 test('rejects local and loopback source URLs', () => {
