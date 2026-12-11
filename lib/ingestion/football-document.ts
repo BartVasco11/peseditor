@@ -3,7 +3,17 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const sourceProviders = ['firecrawl', 'jina', 'tavily', 'scrapingbee', 'manual'] as const;
-const corpora = ['football_general', 'football_games'] as const;
+const corpora = [
+  'football_general',
+  'football_knowledge',
+  'football_games',
+  'football_players',
+  'football_staff',
+  'football_clubs',
+  'football_national_teams',
+  'football_organizations',
+  'football_competitions',
+] as const;
 
 const FootballDocumentInputSchema = z.object({
   sourceUrl: z.string().url().max(2048),
@@ -63,7 +73,7 @@ function assertPublicHttpUrl(rawUrl: string) {
     throw new FootballDocumentValidationError('Source URL must not contain credentials.');
   }
 
-  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const hostname = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
   const ipVersion = isIP(hostname);
 
   if (
@@ -75,7 +85,7 @@ function assertPublicHttpUrl(rawUrl: string) {
       (hostname.startsWith('10.') ||
         hostname.startsWith('127.') ||
         hostname.startsWith('192.168.') ||
-        /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
+        /^172\\.(1[6-9]|2\\d|3[01])\\./.test(hostname) ||
         hostname.startsWith('169.254.'))) ||
     (ipVersion === 6 &&
       (hostname === '::1' || hostname.startsWith('fc') || hostname.startsWith('fd') || hostname.startsWith('fe80:')))
@@ -113,13 +123,13 @@ export function normalizeFootballDocument(
     );
   }
 
-  const canonicalContent = value.content.normalize('NFC').replace(/\r\n?/g, '\n');
+  const canonicalContent = value.content.normalize('NFC').replace(/\\r\\n?/g, '\\n');
   const hashInput = [
     sourceUrl,
     value.corpus,
     value.language.toLowerCase(),
     canonicalContent,
-  ].join('\n\u0000\n');
+  ].join('\\n\\u0000\\n');
   const contentHash = createHash('sha256').update(hashInput, 'utf8').digest('hex');
 
   return {
