@@ -2,7 +2,7 @@
 
 ## Purpose and boundaries
 
-This feature stores source documents used to research football history and PES game data. It is separate from canonical player/staff records and does not write to Supabase.
+This feature stores source documents used to research football history, football entities, and football video-game data. It is separate from canonical player/staff records and does not write to Supabase.
 
 - Endpoint: `POST /api/football-ingestion`
 - Authentication: signed-in regular account; guest sessions are rejected.
@@ -24,7 +24,7 @@ The legacy `PES.football_documents` collection is not read, modified, migrated, 
   "title": "Historical player profile",
   "content": "Extracted source text...",
   "language": "pt-BR",
-  "corpus": "football_general",
+  "corpus": "football_players",
   "sourceKind": "historical_player_profile",
   "collectedAt": "2026-12-09T10:00:00-03:00",
   "historicalReferenceDate": "1972-06-01",
@@ -36,7 +36,19 @@ The legacy `PES.football_documents` collection is not read, modified, migrated, 
 
 Allowed providers: `firecrawl`, `jina`, `tavily`, `scrapingbee`, `manual`.
 
-Allowed corpora: `football_general`, `football_games`.
+Allowed corpora:
+
+- `football_general`: broad football concepts and historical context.
+- `football_knowledge`: vocabulary, technical terminology, tactics, strategy, and applied football knowledge.
+- `football_games`: football video-game knowledge, mechanics, editions, editing, and modding.
+- `football_players`: player biographies, profiles, statistics, and historical records.
+- `football_staff`: coaches and other football staff biographies and records.
+- `football_clubs`: club profiles, histories, and records.
+- `football_national_teams`: national-team profiles and records.
+- `football_organizations`: federations, confederations, and other football organizations.
+- `football_competitions`: competitions, tournaments, and historical records.
+
+These corpus labels are routing metadata for document organization; they do not assert that a source has been fact-checked or that the record is a canonical entity.
 
 ## Validation and normalization
 
@@ -46,7 +58,7 @@ Allowed corpora: `football_general`, `football_games`.
 - Content is normalized to Unicode NFC and LF line endings.
 - SHA-256 identity includes normalized source URL, corpus, lowercase language, and normalized content.
 - Historical reference dates and period bounds are retained.
-- All new records start at reliability `low` and status `unverified_source_content`; ingestion does not imply verification.
+- All documents submitted through this endpoint start at reliability `low` and status `unverified_source_content`; ingestion does not imply verification.
 
 The hash is source-sensitive: identical text from different source URLs is not collapsed into one record.
 
