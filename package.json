@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbo",
-    "build": "tsx lib/db/migrate && next build",
+    "build": "tsx lib/db/migrate && tsx scripts/ensure-football-ingestion-indexes.ts && next build",
     "start": "next start",
     "lint": "next lint && biome lint --write --unsafe",
     "lint:fix": "next lint --fix && biome lint --write --unsafe",
@@ -65,6 +65,7 @@
     "framer-motion": "^11.3.19",
     "geist": "^1.3.1",
     "lucide-react": "^0.446.0",
+    "mongodb": "6.12.0",
     "nanoid": "^5.0.8",
     "next": "15.5.28",
     "next-auth": "5.0.0-beta.25",
@@ -83,9 +84,11 @@
     "react": "19.2.9",
     "react-data-grid": "7.0.0-beta.47",
     "react-dom": "19.2.9",
+    "react-markdown": "^10.1.0",
     "react-resizable-panels": "^2.1.7",
     "react-syntax-highlighter": "^15.6.6",
     "redis": "^5.0.0",
+    "remark-gfm": "^4.0.1",
     "resumable-stream": "^2.0.0",
     "server-only": "^0.0.1",
     "shiki": "^3.12.0",
@@ -95,9 +98,7 @@
     "tailwindcss-animate": "^1.0.7",
     "use-stick-to-bottom": "^1.1.1",
     "usehooks-ts": "^3.1.0",
-    "zod": "^3.25.76",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",

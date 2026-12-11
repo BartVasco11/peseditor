@@ -1,0 +1,44 @@
+name: Football ingestion tests
+
+on:
+  push:
+    branches: [feat/football-document-ingestion]
+    paths:
+      - 'app/api/football-ingestion/**'
+      - 'lib/ingestion/**'
+      - 'scripts/ensure-football-ingestion-indexes.ts'
+      - 'tests/football-document-ingestion.test.ts'
+      - 'tests/football-document-store.test.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/football-ingestion-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/api/football-ingestion/**'
+      - 'lib/ingestion/**'
+      - 'scripts/ensure-football-ingestion-indexes.ts'
+      - 'tests/football-document-ingestion.test.ts'
+      - 'tests/football-document-store.test.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/football-ingestion-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ingestion-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome check app/api/football-ingestion/route.ts lib/ingestion/mongodb.ts lib/ingestion/football-document-store.ts scripts/ensure-football-ingestion-indexes.ts
+      - run: pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
