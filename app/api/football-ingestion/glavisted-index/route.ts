@@ -146,27 +146,49 @@ export async function GET(request: Request) {
       );
     }
 
-    const query = {
-      query:
-        '{ Aggregate { FootballKnowledgeIndex(where: { operator: And, operands: [{ path: ["recordType"], operator: Equal, valueText: "source_chunk" }, { path: ["sourceKind"], operator: Like, valueText: "glavisted_*" }] }) { meta { count } } } }',
-    };
-    const response = await fetch(weaviateUrl + '/v1/graphql', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + weaviateKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(query),
-      cache: 'no-store',
-    });
-    const payload = (await response.json()) as {
-      data?: {
-        Aggregate?: {
-          FootballKnowledgeIndex?: Array<{ meta?: { count?: number } }>;
-        };
+    let weaviateStatus = 200;
+    let weaviateError: string | null = null;
+    let sourceChunkCount = 0;
+    let after: string | undefined;
+    for (let page = 0; page < 20; page += 1) {
+      const objectsUrl = new URL(weaviateUrl + '/v1/objects');
+      objectsUrl.searchParams.set('class', 'FootballKnowledgeIndex');
+      objectsUrl.searchParams.set('limit', '1000');
+      objectsUrl.searchParams.set('include', 'properties');
+      if (after) objectsUrl.searchParams.set('after', after);
+
+      const response = await fetch(objectsUrl, {
+        headers: { Authorization: 'Bearer ' + weaviateKey },
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        weaviateStatus = response.status;
+        weaviateError = (await response.text()).slice(0, 300);
+        break;
+      }
+
+      const payload = (await response.json()) as {
+        objects?: Array<{
+          id: string;
+          properties?: Record<string, unknown>;
+        }>;
       };
-      errors?: unknown;
-    };
+      const objects = payload.objects ?? [];
+      for (const object of objects) {
+        if (
+          object.properties?.recordType === 'source_chunk' &&
+          typeof object.properties.sourceKind === 'string' &&
+          object.properties.sourceKind.startsWith('glavisted_')
+        ) {
+          sourceChunkCount += 1;
+        }
+      }
+
+      if (objects.length < 1000) break;
+      const nextAfter = objects[objects.length - 1]?.id;
+      if (!nextAfter || nextAfter === after) break;
+      after = nextAfter;
+    }
     const qdrantUrl = process.env.QDRANT_URL?.replace(/\/+$/, '');
     const qdrantKey = process.env.QDRANT_API_KEY;
     const qdrantAudit: Record<string, unknown> = {};
@@ -251,16 +273,15 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         weaviate: {
-          httpStatus: response.status,
-          sourceChunkCount:
-            payload.data?.Aggregate?.FootballKnowledgeIndex?.[0]?.meta?.count ??
-            null,
-          errors: payload.errors ?? null,
+          host: new URL(weaviateUrl).host,
+          httpStatus: weaviateStatus,
+          sourceChunkCount,
+          error: weaviateError,
         },
         qdrant: qdrantAudit,
         pinecone: pineconeAudit,
       },
-      { status: response.ok ? 200 : 502, headers: { 'Cache-Control': 'no-store' } },
+      { status: weaviateStatus === 200 ? 200 : 502, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 
