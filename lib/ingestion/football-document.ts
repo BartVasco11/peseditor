@@ -137,7 +137,7 @@ const FootballDocumentInputSchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['entityRecord'],
-        message: 'Player entity records must use football_players, except versioned PES editorial player profiles in football_games.',
+        message: 'Player entity records must use the football_players corpus, except versioned PES editorial player profiles in the football_games corpus.',
       });
     }
 
