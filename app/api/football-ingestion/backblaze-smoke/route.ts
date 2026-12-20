@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
@@ -11,6 +12,36 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
+
+async function authorizeBackblaze() {
+  const keyId = process.env.BACKBLAZE_B2_KEY_ID;
+  const applicationKey = process.env.BACKBLAZE_B2_APPLICATION_KEY;
+  if (!keyId || !applicationKey) {
+    throw new Error('backblaze_credentials_not_configured');
+  }
+  const response = await fetch(
+    'https://api.backblazeb2.com/b2api/v3/b2_authorize_account',
+    {
+      headers: {
+        Authorization: 'Basic ' + Buffer.from(keyId + ':' + applicationKey).toString('base64'),
+      },
+      cache: 'no-store',
+    },
+  );
+  if (!response.ok) {
+    throw new Error('backblaze_authorize_http_' + response.status);
+  }
+  const result = (await response.json()) as {
+    allowed?: { bucketName?: string | null; bucketId?: string | null; capabilities?: string[] };
+  };
+  return {
+    bucketName: result.allowed?.bucketName ?? null,
+    bucketId: result.allowed?.bucketId ?? null,
+    capabilities: result.allowed?.capabilities ?? [],
+    configuredBucket: process.env.BACKBLAZE_B2_BUCKET ?? null,
+  };
+}
+
 export async function GET(request: Request) {
   if (process.env.VERCEL_ENV === 'production') {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
@@ -21,10 +52,29 @@ export async function GET(request: Request) {
       { status: 503 },
     );
   }
-  if (new URL(request.url).searchParams.get('run') !== '1') {
+  const params = new URL(request.url).searchParams;
+  if (params.get('capabilities') === '1') {
+    try {
+      const authorization = await authorizeBackblaze();
+      return NextResponse.json({
+        status: 'authorized',
+        ...authorization,
+        readFiles: authorization.capabilities.includes('readFiles'),
+        writeFiles: authorization.capabilities.includes('writeFiles'),
+        deleteFiles: authorization.capabilities.includes('deleteFiles'),
+      });
+    } catch (error) {
+      return NextResponse.json(
+        { status: 'authorization_failed', failure: error instanceof Error ? error.message : 'unknown' },
+        { status: 503 },
+      );
+    }
+  }
+  if (params.get('run') !== '1') {
     return NextResponse.json({ error: 'set_run_1_to_execute_smoke_test' }, { status: 400 });
   }
 
+  const authorization = await authorizeBackblaze();
   const content = JSON.stringify({
     service: 'backblaze-b2',
     purpose: 'pes-crud-live-smoke-test',
@@ -106,6 +156,9 @@ export async function GET(request: Request) {
   return NextResponse.json(
     {
       status: passed ? 'passed' : 'failed',
+      capabilities: authorization.capabilities,
+      allowedBucketName: authorization.bucketName,
+      configuredBucket: authorization.configuredBucket,
       objectKey,
       contentLength,
       putStatus,
