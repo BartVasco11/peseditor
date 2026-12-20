@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { NextResponse } from 'next/server';
 
 import {
@@ -125,5 +127,68 @@ export async function POST(request: Request) {
       status: 200,
       headers: { 'Cache-Control': 'no-store' },
     },
+  );
+}
+
+export async function GET(request: Request) {
+  if (process.env.VERCEL_ENV === 'production') {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
+
+  const batchNumber = Number(new URL(request.url).searchParams.get('batch'));
+  const totalBatches = 10;
+  if (
+    !Number.isInteger(batchNumber) ||
+    batchNumber < 1 ||
+    batchNumber > totalBatches
+  ) {
+    return NextResponse.json(
+      { error: 'batch_must_be_between_1_and_10' },
+      { status: 400 },
+    );
+  }
+
+  const secret = process.env.GLAVISTED_INDEX_SECRET;
+  if (!secret) {
+    return NextResponse.json(
+      { error: 'index_secret_not_configured' },
+      { status: 503 },
+    );
+  }
+
+  const filePath = join(
+    process.cwd(),
+    'data',
+    'ingestion',
+    'glavisted_vector_documents_20261220.jsonl',
+  );
+  const documents = readFileSync(filePath, 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  if (documents.length !== 80) {
+    return NextResponse.json(
+      { error: 'approved_glavisted_batch_file_invalid', count: documents.length },
+      { status: 500 },
+    );
+  }
+
+  const batch = documents.slice(
+    (batchNumber - 1) * MAX_DOCUMENTS_PER_REQUEST,
+    batchNumber * MAX_DOCUMENTS_PER_REQUEST,
+  );
+  const internalRequest = new Request(request.url, {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + secret,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ documents: batch }),
+  });
+  const response = await POST(internalRequest);
+  const payload = await response.json();
+  return NextResponse.json(
+    { batch: batchNumber, totalBatches, ...payload },
+    { status: response.status, headers: { 'Cache-Control': 'no-store' } },
   );
 }
