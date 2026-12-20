@@ -216,7 +216,10 @@ export async function GET(request: Request) {
       }
     }
 
-    const pineconeHost = process.env.PINECONE_PES_DT04_HOST?.replace(/\/+$/, '');
+    const rawPineconeHost = process.env.PINECONE_PES_DT04_HOST?.trim();
+    const pineconeHost = rawPineconeHost
+      ? (rawPineconeHost.startsWith('http') ? rawPineconeHost : 'https://' + rawPineconeHost).replace(/\/+$/, '')
+      : undefined;
     const pineconeKey = process.env.PINECONE_API_KEY;
     let pineconeAudit: Record<string, unknown> = {
       configured: Boolean(pineconeHost && pineconeKey),
