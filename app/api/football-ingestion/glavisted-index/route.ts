@@ -167,13 +167,95 @@ export async function GET(request: Request) {
       };
       errors?: unknown;
     };
+    const qdrantUrl = process.env.QDRANT_URL?.replace(/\/+$/, '');
+    const qdrantKey = process.env.QDRANT_API_KEY;
+    const qdrantAudit: Record<string, unknown> = {};
+    if (qdrantUrl && qdrantKey) {
+      for (const collection of [
+        'football_knowledge_cohere_v1',
+        'pes_language_lexical_v1',
+      ]) {
+        const kinds =
+          collection === 'pes_language_lexical_v1'
+            ? [
+                'glavisted_position_code_crosswalk',
+                'glavisted_nationality_code_crosswalk',
+              ]
+            : [
+                'glavisted_position_code_crosswalk',
+                'glavisted_nationality_code_crosswalk',
+                'glavisted_ranking_source_chunk',
+              ];
+        const counts: Record<string, number | null> = {};
+        for (const kind of kinds) {
+          const countResponse = await fetch(
+            qdrantUrl + '/collections/' + collection + '/points/count',
+            {
+              method: 'POST',
+              headers: {
+                'api-key': qdrantKey,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                exact: true,
+                filter: {
+                  must: [{ key: 'source_kind', match: { value: kind } }],
+                },
+              }),
+              cache: 'no-store',
+            },
+          );
+          const countPayload = (await countResponse.json()) as {
+            result?: { count?: number };
+          };
+          counts[kind] = countResponse.ok
+            ? countPayload.result?.count ?? null
+            : null;
+        }
+        qdrantAudit[collection] = counts;
+      }
+    }
+
+    const pineconeHost = process.env.PINECONE_PES_DT04_HOST?.replace(/\/+$/, '');
+    const pineconeKey = process.env.PINECONE_API_KEY;
+    let pineconeAudit: Record<string, unknown> = {
+      configured: Boolean(pineconeHost && pineconeKey),
+    };
+    if (pineconeHost && pineconeKey) {
+      const pineconeResponse = await fetch(
+        pineconeHost + '/describe_index_stats',
+        {
+          method: 'POST',
+          headers: {
+            'Api-Key': pineconeKey,
+            'Content-Type': 'application/json',
+          },
+          body: '{}',
+          cache: 'no-store',
+        },
+      );
+      const pineconePayload = (await pineconeResponse.json()) as {
+        totalVectorCount?: number;
+        namespaces?: Record<string, { vectorCount?: number }>;
+      };
+      pineconeAudit = {
+        httpStatus: pineconeResponse.status,
+        totalVectorCount: pineconePayload.totalVectorCount ?? null,
+        namespaces: pineconePayload.namespaces ?? {},
+      };
+    }
+
     return NextResponse.json(
       {
-        httpStatus: response.status,
-        sourceChunkCount:
-          payload.data?.Aggregate?.FootballKnowledgeIndex?.[0]?.meta?.count ??
-          null,
-        errors: payload.errors ?? null,
+        weaviate: {
+          httpStatus: response.status,
+          sourceChunkCount:
+            payload.data?.Aggregate?.FootballKnowledgeIndex?.[0]?.meta?.count ??
+            null,
+          errors: payload.errors ?? null,
+        },
+        qdrant: qdrantAudit,
+        pinecone: pineconeAudit,
       },
       { status: response.ok ? 200 : 502, headers: { 'Cache-Control': 'no-store' } },
     );
