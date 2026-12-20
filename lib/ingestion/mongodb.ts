@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { MongoClient, type Collection } from 'mongodb';
+import { MongoClient, type Collection, type Db } from 'mongodb';
 
 import type { NormalizedFootballDocument } from './football-document';
 import {
@@ -45,6 +45,11 @@ function getMongoClientPromise() {
   }
 
   return globalThis.footballMongoClientPromise;
+}
+
+export async function getPESMongoDb(): Promise<Db> {
+  const client = await getMongoClientPromise();
+  return client.db(DATABASE_NAME);
 }
 
 async function ensureIndexes(

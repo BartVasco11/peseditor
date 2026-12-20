@@ -10,6 +10,7 @@ const EMBEDDING_BATCH_SIZE = 16;
 const CHUNK_SIZE = 1500;
 const CHUNK_OVERLAP = 180;
 const QDRANT_COLLECTION = 'football_knowledge_v1';
+const QDRANT_GAME_KNOWLEDGE_COLLECTION = 'pes_game_knowledge';
 const PINECONE_NAMESPACE = 'game-knowledge';
 
 type EmbeddingTask = 'retrieval.passage' | 'retrieval.query';
@@ -25,7 +26,7 @@ export type FootballVectorMatch = {
   source_tiers: string[] | null;
   capture_completeness: string | null;
   score: number;
-  source: 'qdrant' | 'pinecone';
+  source: 'qdrant' | 'pinecone' | 'qdrant_lexical';
 };
 
 type VectorConfig = {
@@ -173,7 +174,12 @@ export async function indexFootballDocumentVectors(document: {
   const config = getConfig();
   const targetReady =
     document.corpus === 'football_games'
-      ? Boolean(config.pineconeHost && config.pineconeKey)
+      ? Boolean(
+          config.pineconeHost &&
+            config.pineconeKey &&
+            config.qdrantUrl &&
+            config.qdrantKey,
+        )
       : Boolean(config.qdrantUrl && config.qdrantKey);
 
   if (!config.jinaKey || !targetReady) {
@@ -308,7 +314,211 @@ export async function indexFootballDocumentVectors(document: {
     });
   }
 
+  if (document.corpus === 'football_games') {
+    await requestJson(
+      `${config.qdrantUrl}/collections/${QDRANT_GAME_KNOWLEDGE_COLLECTION}/points?wait=true`,
+      {
+        method: 'PUT',
+        headers: {
+          'api-key': config.qdrantKey as string,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          points: records.map((record) => ({
+            id: stableUuid(record.id),
+            vector: record.vector,
+            payload: {
+              text: record.content,
+              content: record.content,
+              title: document.title,
+              title_path: [document.title],
+              source_url: document.sourceUrl,
+              source_provider: document.sourceProvider,
+              source_kind: document.sourceKind,
+              language: document.language,
+              corpus: document.corpus,
+              content_hash: document.contentHash,
+              chunk_index: record.chunkIndex,
+              embedding_model: EMBEDDING_MODEL,
+              embedding_dimensions: EMBEDDING_DIMENSIONS,
+              collected_at: document.collectedAt,
+              verification_status: 'unverified_source_content',
+              reliability: 'low',
+              curation: document.curation ?? null,
+              curation_status: document.curation?.reviewStatus ?? null,
+              source_tiers: document.curation?.sourceTiers ?? [],
+              capture_completeness:
+                document.curation?.captureCompleteness ?? null,
+            },
+          })),
+        }),
+      },
+    );
+  }
+
   return { indexed: true, reason: null, chunks: chunks.length };
+}
+
+export async function searchFootballLexical(
+  query: string,
+  limit = 5,
+): Promise<FootballVectorMatch[]> {
+  const config = getConfig();
+  if (!config.qdrantUrl || !config.qdrantKey) return [];
+
+  const stopWords = new Set([
+    'pes',
+    'pc',
+    'the',
+    'and',
+    'for',
+    'with',
+    'from',
+    'what',
+    'how',
+    'does',
+    'do',
+    'of',
+    'in',
+    'on',
+    'to',
+    'is',
+    'are',
+    'be',
+    'player',
+    'players',
+    'football',
+    'abbreviation',
+    'abbreviations',
+  ]);
+  const tokens = [
+    ...new Set(
+      (
+        query
+          .normalize('NFKC')
+          .toLowerCase()
+          .match(/[\p{L}\p{N}]{2,}/gu) ?? []
+      ).filter((token) => token.length >= 3 && !stopWords.has(token)),
+    ),
+  ].slice(0, 6);
+  if (tokens.length === 0) return [];
+
+  const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
+  const collections = [
+    'pes_language_lexical_v1',
+    'football_knowledge_v1',
+    QDRANT_GAME_KNOWLEDGE_COLLECTION,
+  ] as const;
+  const tasks = tokens.flatMap((token) =>
+    collections.map((collection) =>
+      requestJson<{
+        result?: {
+          points?: Array<{
+            id: string | number;
+            payload?: Record<string, unknown>;
+          }>;
+        };
+      }>(`${config.qdrantUrl}/collections/${collection}/points/scroll`, {
+        method: 'POST',
+        headers: {
+          'api-key': config.qdrantKey as string,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          filter: {
+            must: [{ key: 'content', match: { text: token } }],
+          },
+          limit: Math.min(100, safeLimit * 20),
+          with_payload: true,
+          with_vector: false,
+        }),
+      }).then((result) =>
+        (result.result?.points ?? []).flatMap((point) => {
+          const payload = point.payload ?? {};
+          const content = String(payload.content ?? payload.text ?? '');
+          if (!content) return [];
+          const normalized = content.normalize('NFKC').toLowerCase();
+          const hitCount = tokens.filter((token) =>
+            normalized.includes(token),
+          ).length;
+          if (hitCount < Math.min(2, tokens.length)) return [];
+          const frequency = tokens.reduce((total, token) => {
+            return total + Math.max(0, normalized.split(token).length - 1);
+          }, 0);
+          const sourcePath =
+            typeof payload.source_path === 'string'
+              ? payload.source_path
+              : null;
+          const sourceUrl =
+            typeof payload.source_url === 'string'
+              ? payload.source_url
+              : Array.isArray(payload.source_urls) &&
+                  typeof payload.source_urls[0] === 'string'
+                ? payload.source_urls[0]
+                : sourcePath &&
+                    (sourcePath.startsWith('https://') ||
+                      sourcePath.startsWith('http://'))
+                  ? sourcePath
+                  : null;
+          return [
+            {
+              chunk_id: String(point.id),
+              chunk_index: Number(payload.chunk_index ?? 0),
+              content,
+              language:
+                typeof payload.language === 'string' ? payload.language : null,
+              title_path: Array.isArray(payload.title_path)
+                ? payload.title_path.map(String)
+                : typeof payload.title === 'string'
+                  ? [payload.title]
+                  : null,
+              source_url: sourceUrl,
+              curation_status:
+                typeof payload.curation_status === 'string'
+                  ? payload.curation_status
+                  : typeof payload.verification_status === 'string'
+                    ? payload.verification_status
+                    : null,
+              source_tiers: Array.isArray(payload.source_tiers)
+                ? payload.source_tiers.map(String)
+                : null,
+              capture_completeness:
+                typeof payload.capture_completeness === 'string'
+                  ? payload.capture_completeness
+                  : null,
+              score: hitCount + Math.log1p(frequency) * 0.1,
+              source: 'qdrant_lexical' as const,
+            },
+          ];
+        }),
+      ),
+    ),
+  );
+
+  const settled = await Promise.allSettled(tasks);
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      console.error(
+        'Qdrant lexical retrieval failed.',
+        result.reason instanceof Error
+          ? result.reason.message
+          : 'Unknown Qdrant error.',
+      );
+    }
+  }
+  const unique = new Map<string, FootballVectorMatch>();
+  for (const match of settled.flatMap((result) =>
+    result.status === 'fulfilled' ? result.value : [],
+  )) {
+    const previous = unique.get(match.chunk_id);
+    if (!previous || match.score > previous.score) {
+      unique.set(match.chunk_id, match);
+    }
+  }
+
+  return [...unique.values()]
+    .sort((left, right) => right.score - left.score)
+    .slice(0, safeLimit);
 }
 
 export async function searchFootballVectors(

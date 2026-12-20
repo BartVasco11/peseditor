@@ -31,7 +31,9 @@ type AuditResult = {
 let client: ReturnType<typeof postgres> | undefined;
 
 function getClient() {
-  const connectionString = process.env.PES_PRISMA_DATABASE_URL;
+  const connectionString =
+    process.env.PES_INGESTION_AUDIT_DATABASE_URL ??
+    process.env.PES_PRISMA_DATABASE_URL;
   if (!connectionString) return null;
 
   if (!client) {

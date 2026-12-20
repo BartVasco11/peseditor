@@ -1,6 +1,6 @@
 # Football RAG search (hybrid)
 
-The authenticated endpoint `GET /api/football-rag/search` is designed to combine lexical retrieval from Neon PostgreSQL with semantic retrieval from Qdrant and Pinecone. If `NEON_DATABASE_URL` is unavailable, it continues with the configured vector destinations.
+The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Qdrant full-text payload indexes with semantic retrieval from Qdrant and Pinecone. Neon PostgreSQL full-text search remains an optional additional lexical source when `NEON_DATABASE_URL` is available; the Preview Neon project has exhausted its free-plan compute quota, so Qdrant provides the active lexical path.
 
 ## Request
 
@@ -12,11 +12,12 @@ A valid application session is required. The `q` parameter must contain 1–200 
 
 ## Retrieval pipeline
 
-1. Normalize the query and build a PostgreSQL `tsquery` for lexical retrieval.
-2. Generate a Jina `jina-embeddings-v3` query vector (1024 dimensions).
-3. Search Qdrant `football_knowledge_v1` and Pinecone namespace `game-knowledge`.
-4. Fuse ranked results using Reciprocal Rank Fusion (RRF).
-5. Return the highest-ranked chunks with source provenance and retrieval-source labels.
+1. Normalize the query and search the Qdrant full-text indexes on `pes_language_lexical_v1`, `football_knowledge_v1`, and `pes_game_knowledge`.
+2. If `NEON_DATABASE_URL` is configured, also run PostgreSQL `tsquery` retrieval from `football_rag.chunks`.
+3. Generate a Jina `jina-embeddings-v3` query vector (1024 dimensions).
+4. Search Qdrant `football_knowledge_v1` and Pinecone namespace `game-knowledge`.
+5. Fuse ranked results using Reciprocal Rank Fusion (RRF).
+6. Return the highest-ranked chunks with source provenance and retrieval-source labels.
 
 The vector adapters accept Qdrant payload text in `text`, `content`, or `full_text`, and Pinecone metadata text in either `text` or `content`. They also normalize existing `source_urls`/`source_path` fields and return curation provenance when available. Provider failures are isolated so an unavailable vector destination does not automatically suppress results from another available retrieval path.
 
@@ -26,7 +27,7 @@ The response contains `query`, `count`, and `results`. Each result includes:
 
 - `chunkId`, `chunkIndex`, `content`
 - `language`, `titlePath`, `sourceUrl`
-- `sources` (one or more of `neon_fts`, `qdrant`, `pinecone`)
+- `sources` (one or more of `qdrant_lexical`, `neon_fts`, `qdrant`, `pinecone`)
 - `curationStatus`, `sourceTiers`, and `captureCompleteness` when supplied by the source pipeline
 - `score` (RRF fusion score)
 
@@ -34,7 +35,7 @@ Local source paths and credentials are not returned.
 
 ## Runtime variables
 
-- `NEON_DATABASE_URL` (optional): read-only Neon connection for `football_rag` lexical search. It is not configured in the current Preview branch; the Neon project/branch inspection returned HTTP 402 for account quota, so current verified retrieval is vector-only until that capacity/connection is restored.
+- `NEON_DATABASE_URL` (optional): read-only Neon connection for `football_rag` lexical search. The Neon `peseditor` project is on the Free plan and has exhausted its compute quota for the current monthly period (reset scheduled 2027-01-01). No billing or plan changes were made. Qdrant full-text retrieval is the active lexical fallback in Preview.
 - `JINA_API_KEY`: Jina embeddings.
 - `QDRANT_URL` and `QDRANT_API_KEY`: Qdrant semantic retrieval.
 - `PINECONE_PES_DT04_HOST` and `PINECONE_API_KEY`: Pinecone semantic retrieval.
@@ -45,4 +46,5 @@ For the feature rollout, vector credentials must be scoped to the `feat/football
 
 - The existing Neon source-corpus index has 14,978 chunks and 7,939 canonical PES 2013 player records in `football_rag.canonical_players`.
 - Earlier local pilot validation used Jina `jina-embeddings-v3` with 1024 dimensions and confirmed retrieval from Qdrant and Pinecone.
-- The Preview application integration still requires authenticated end-to-end testing after its environment variables are configured. Local unit tests do not prove remote provider connectivity or Preview deployment readiness.
+- Qdrant full-text indexes are active on the `content` payload field in `pes_language_lexical_v1`, `football_knowledge_v1`, and `pes_game_knowledge`. PES game documents are dual-indexed: Pinecone for semantic retrieval and Qdrant `pes_game_knowledge` for lexical retrieval.
+- A local end-to-end retrieval smoke test returned results from `qdrant_lexical` and semantic `qdrant` sources. The authenticated Preview API smoke test remains to be completed after the new deployment.

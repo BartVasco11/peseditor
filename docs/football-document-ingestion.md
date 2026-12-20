@@ -11,6 +11,7 @@ This feature stores source documents used to research football history, football
 - Runtime: Node.js.
 - Document store: MongoDB `PES.football_document_ingestion`.
 - Ingestion provenance and job audit: Prisma Postgres `pes_ingestion.ingestion_source` and `pes_ingestion.ingestion_job`.
+- Preview application/auth data: MongoDB `PES.app_users`, `app_chats`, `app_messages`, `app_votes`, `app_documents`, `app_suggestions`, and `app_streams` (isolated from Production). `PES_APP_DATABASE_URL` points to a separate Neon Preview branch as a PostgreSQL fallback. Preview ingestion audit uses `PES_INGESTION_AUDIT_DATABASE_URL` on that dedicated branch; local or non-Preview environments fall back to `PES_PRISMA_DATABASE_URL`. The ingestion feature remains disabled in Production.
 - Embedding model: Jina `jina-embeddings-v3`, 1024 dimensions.
 
 The feature flag and runtime variables must remain scoped to the isolated `feat/football-document-ingestion` Vercel Preview branch. Production is not enabled.
@@ -84,7 +85,7 @@ pnpm football:staging:validate "D:/path/to/ingestion_queue.jsonl"
 
 The validator is read-only. It counts eligible, pending, excluded, duplicate, and invalid entries; it never fetches URLs or writes to a database.
 
-**Current staging snapshot (2026-12-20):** 611 queue entries, 0 approved for ingestion, 538 pending capture, 53 captured entries, of which 36 are explicitly marked pending review/validation, 14 visual-inspection/transcription items, 2 manual-access items, and 4 excluded routes. Therefore, 0 staged entries are currently eligible. No unreviewed staging content has been imported.
+**Current staging snapshot (2026-12-20):** 611 queue entries; 7 approved for ingestion, 1 rejected, 532 pending capture, 51 captured entries, 36 explicitly pending review/validation, 14 visual-inspection/transcription items, 2 manual-access items, and 4 excluded routes. The seven approved records are isolated in `Cerebro_Futebolistico/Staging/curated_ingestion_batch_20261220.jsonl`; the remaining 603 entries are not approved. No unreviewed staging content has been imported.
 
 ## Validation, provenance and canonical guard
 
@@ -128,7 +129,7 @@ After MongoDB persistence, the endpoint chunks the document (approximately 1,500
 | --- | --- | --- |
 | `football_general` | Qdrant | `football_knowledge_v1` |
 | `football_knowledge` | Qdrant | `football_knowledge_v1` |
-| `football_games` | Pinecone | `game-knowledge` |
+| `football_games` | Pinecone + Qdrant lexical | `game-knowledge` + `pes_game_knowledge` |
 | `football_players`, `football_staff`, `football_clubs`, `football_national_teams`, `football_organizations`, `football_competitions` | MongoDB document store | Dedicated entity indexing pending |
 
 Vector IDs are deterministic from the document ID and chunk index, so retrying a request upserts the same vectors rather than creating duplicates. Each vector carries the source URL, title, corpus, language, content hash, chunk index, embedding model, and the initial unverified reliability state.
@@ -142,9 +143,14 @@ Required Preview variables:
 - `QDRANT_API_KEY`
 - `PINECONE_API_KEY`
 - `PINECONE_PES_DT04_HOST`
-- `PES_PRISMA_DATABASE_URL`
+- `MONGODB_URI` (Preview app and document store)
+- `FOOTBALL_INGESTION_ENABLED=true`
+- `PES_APP_DATABASE_URL` (isolated Preview fallback)
+- `PES_MIGRATION_DATABASE_URL` (Preview-only migration connection to the isolated branch)
+- `PES_INGESTION_AUDIT_DATABASE_URL` (isolated Preview audit schema)
+- `PES_PRISMA_DATABASE_URL` (local/non-Preview audit fallback; not selected by Preview while the dedicated audit URL is present)
 
-These variables must be restricted to the feature branch Preview environment.
+These variables must be restricted to the feature branch Preview environment. No Production environment variable was changed.
 
 ## Responses
 

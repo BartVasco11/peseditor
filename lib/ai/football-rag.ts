@@ -3,6 +3,7 @@ import 'server-only';
 import postgres from 'postgres';
 
 import {
+  searchFootballLexical,
   searchFootballVectors,
   type FootballVectorMatch,
 } from './football-vector';
@@ -140,10 +141,12 @@ export async function searchFootballKnowledge(
   limit = 5,
 ): Promise<FootballChunk[]> {
   const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
-  const [lexicalResult, vectorResult] = await Promise.allSettled([
-    searchLexical(input, safeLimit * 2),
-    searchFootballVectors(input, safeLimit * 2),
-  ]);
+  const [lexicalResult, qdrantLexicalResult, vectorResult] =
+    await Promise.allSettled([
+      searchLexical(input, safeLimit * 2),
+      searchFootballLexical(input, safeLimit * 2),
+      searchFootballVectors(input, safeLimit * 2),
+    ]);
 
   if (lexicalResult.status === 'rejected') {
     console.error(
@@ -151,6 +154,14 @@ export async function searchFootballKnowledge(
       lexicalResult.reason instanceof Error
         ? lexicalResult.reason.message
         : 'Unknown database error.',
+    );
+  }
+  if (qdrantLexicalResult.status === 'rejected') {
+    console.error(
+      'Qdrant lexical retrieval failed.',
+      qdrantLexicalResult.reason instanceof Error
+        ? qdrantLexicalResult.reason.message
+        : 'Unknown lexical retrieval error.',
     );
   }
   if (vectorResult.status === 'rejected') {
@@ -164,6 +175,8 @@ export async function searchFootballKnowledge(
 
   const lexical =
     lexicalResult.status === 'fulfilled' ? lexicalResult.value : [];
+  const qdrantLexical =
+    qdrantLexicalResult.status === 'fulfilled' ? qdrantLexicalResult.value : [];
   const vectors = vectorResult.status === 'fulfilled' ? vectorResult.value : [];
   const fused = new Map<string, FootballChunk & { fusionScore: number }>();
 
@@ -199,6 +212,7 @@ export async function searchFootballKnowledge(
   };
 
   lexical.forEach((row, index) => add(row, 'neon_fts', index + 1));
+  qdrantLexical.forEach((row, index) => add(row, 'qdrant_lexical', index + 1));
 
   const vectorSources = ['qdrant', 'pinecone'] as const;
   for (const source of vectorSources) {
