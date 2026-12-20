@@ -135,6 +135,50 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
 
+  const searchParams = new URL(request.url).searchParams;
+  if (searchParams.get('audit') === '1') {
+    const weaviateUrl = process.env.WEAVIATE_URL?.replace(/\/+$/, '');
+    const weaviateKey = process.env.WEAVIATE_API_KEY;
+    if (!weaviateUrl || !weaviateKey) {
+      return NextResponse.json(
+        { error: 'weaviate_credentials_not_configured' },
+        { status: 503 },
+      );
+    }
+
+    const query = {
+      query:
+        '{ Aggregate { FootballKnowledgeIndex(where: { operator: And, operands: [{ path: ["recordType"], operator: Equal, valueText: "source_chunk" }, { path: ["sourceKind"], operator: Like, valueText: "glavisted_*" }] }) { meta { count } } } }',
+    };
+    const response = await fetch(weaviateUrl + '/v1/graphql', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + weaviateKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(query),
+      cache: 'no-store',
+    });
+    const payload = (await response.json()) as {
+      data?: {
+        Aggregate?: {
+          FootballKnowledgeIndex?: Array<{ meta?: { count?: number } }>;
+        };
+      };
+      errors?: unknown;
+    };
+    return NextResponse.json(
+      {
+        httpStatus: response.status,
+        sourceChunkCount:
+          payload.data?.Aggregate?.FootballKnowledgeIndex?.[0]?.meta?.count ??
+          null,
+        errors: payload.errors ?? null,
+      },
+      { status: response.ok ? 200 : 502, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   const batchNumber = Number(new URL(request.url).searchParams.get('batch'));
   const totalBatches = 10;
   if (
