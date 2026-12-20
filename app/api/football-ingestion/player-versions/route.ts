@@ -132,10 +132,10 @@ function buildVersionDocument(source: SourceDocument): NormalizedFootballDocumen
     profile.positions_source_codes ?? profile.source_position_codes,
   );
   const sourceVersion =
-    source.content.match(/^Source version:\\s*(.+)$/m)?.[1]?.trim() ?? 'not_stated';
+    source.content.match(/^Source version:\s*(.+)$/m)?.[1]?.trim() ?? 'not_stated';
   const publicationDate =
-    source.content.match(/^Publication date:\\s*(.+)$/m)?.[1]?.trim() ?? null;
-  const explicitPES2013 = /PES\\s*2013/i.test(source.title + ' ' + sourceVersion);
+    source.content.match(/^Publication date:\s*(.+)$/m)?.[1]?.trim() ?? null;
+  const explicitPES2013 = /PES\s*2013/i.test(source.title + ' ' + sourceVersion);
 
   return normalizeFootballDocument({
     sourceUrl: source.sourceUrl,
