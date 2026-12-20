@@ -1,6 +1,6 @@
 # Football RAG search (hybrid)
 
-The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Qdrant full-text payload indexes with semantic retrieval from Qdrant and Pinecone. Qdrant is the active lexical path. Neon PostgreSQL full-text search is dormant in Preview because its project quota is exhausted and its legacy chunk table does not carry the required curation status. Retrieval from every provider is restricted to records whose `curation_status` (or Pinecone `curation_review_status`) is exactly `approved_for_ingestion`.
+The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Neon PostgreSQL and Qdrant with semantic retrieval from Qdrant and Pinecone. Preview uses the read-only `PES_NEON_FTS_DATABASE_URL` on an isolated Neon branch and queries `football_rag.approved_chunks`; this avoids the exhausted original Neon branch and indexes only reviewed material. Qdrant provides a second lexical path. Retrieval from every provider is restricted to records whose `curation_status` (or Pinecone `curation_review_status`) is exactly `approved_for_ingestion`.
 
 ## Request
 
@@ -36,7 +36,7 @@ Local source paths and credentials are not returned.
 
 ## Runtime variables
 
-- `NEON_DATABASE_URL` (optional): read-only Neon connection for `football_rag` lexical search. The Neon `peseditor` project is on the Free plan and has exhausted its compute quota for the current monthly period (reset scheduled 2027-01-01). No billing or plan changes were made. Qdrant full-text retrieval is the active lexical fallback in Preview.
+- `PES_NEON_FTS_DATABASE_URL` (Preview): read-only Neon connection to the isolated `peseditor-preview-runtime-20261220` branch and `football_rag.approved_chunks`. The original Neon branch remains quota-exhausted; this approved-only retrieval path does not fall back to the legacy `NEON_DATABASE_URL`.
 - `JINA_API_KEY`: Jina embeddings.
 - `QDRANT_URL` and `QDRANT_API_KEY`: Qdrant semantic retrieval.
 - `PINECONE_PES_DT04_HOST` and `PINECONE_API_KEY`: Pinecone semantic retrieval.
@@ -47,7 +47,8 @@ For the feature rollout, vector credentials must be scoped to the `feat/football
 
 - The existing Neon source-corpus index has 14,978 chunks and 7,939 canonical PES 2013 player records in `football_rag.canonical_players`.
 - Earlier local pilot validation used Jina `jina-embeddings-v3` with 1024 dimensions and confirmed retrieval from Qdrant and Pinecone.
-- Qdrant full-text indexes are active on the `content` payload field in `pes_language_lexical_v1`, `football_knowledge_v1`, and `pes_game_knowledge`. PES game documents are dual-indexed: Pinecone for semantic retrieval and Qdrant `pes_game_knowledge` for lexical retrieval.
-- Seven explicitly approved source documents were upserted to MongoDB and audited in the isolated Preview Neon branch; vector indexing returned 66 chunks across Qdrant/Pinecone. Existing content was preserved on duplicate hashes.
-- Local retrieval smoke test returned results from Qdrant lexical, Qdrant semantic, and Pinecone semantic paths. After the curation filter change, only approved records are eligible.
+- Qdrant full-text indexes are active on `content` and `curation_status` payload fields in `pes_language_lexical_v1`, `football_knowledge_v1`, and `pes_game_knowledge`. PES game documents are dual-indexed: Pinecone for semantic retrieval and Qdrant `pes_game_knowledge` for lexical retrieval.
+- Seven explicitly approved source documents are present in MongoDB and audited in the isolated Preview Neon branch. Their 66 chunks are indexed in Qdrant/Pinecone and in the dedicated Neon `football_rag.approved_chunks` table. The Neon role used by the app is read-only. Existing MongoDB content was preserved on duplicate hashes.
+- Neon read-only role validation returned 66 approved chunks across seven documents; full-text queries returned matching chunks for attribute and position terms.
+- Local retrieval smoke test returned results from Qdrant lexical, Qdrant semantic, and Pinecone semantic paths. The curation gate rejected every pending/unknown source in the test; only approved records are eligible.
 - The new Preview home page returned HTTP 200 and rendered a guest session after the MongoDB Preview fallback was deployed. The authenticated RAG endpoint still needs a session-bound request test.

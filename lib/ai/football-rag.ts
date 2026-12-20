@@ -28,7 +28,7 @@ type LexicalChunk = Omit<FootballChunk, 'sources'>;
 let client: ReturnType<typeof postgres> | undefined;
 
 function getClient() {
-  const connectionString = process.env.NEON_DATABASE_URL;
+  const connectionString = process.env.PES_NEON_FTS_DATABASE_URL;
   if (!connectionString) return null;
 
   if (!client) {
@@ -119,13 +119,14 @@ async function searchLexical(
       content,
       language,
       title_path,
-      NULL::text AS source_url,
-      NULL::text AS curation_status,
-      NULL::text[] AS source_tiers,
-      NULL::text AS capture_completeness,
+      source_url,
+      curation_status,
+      source_tiers,
+      capture_completeness,
       ts_rank_cd(search_vector, to_tsquery('simple', ${tsQuery}))::float8 AS score
-    FROM football_rag.chunks
-    WHERE search_vector @@ to_tsquery('simple', ${tsQuery})
+    FROM football_rag.approved_chunks
+    WHERE curation_status = 'approved_for_ingestion'
+      AND search_vector @@ to_tsquery('simple', ${tsQuery})
     ORDER BY score DESC, chunk_id
     LIMIT ${limit}
   `) as unknown as LexicalChunk[];

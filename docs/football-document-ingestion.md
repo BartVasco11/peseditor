@@ -148,6 +148,7 @@ Required Preview variables:
 - `PES_APP_DATABASE_URL` (isolated Preview fallback)
 - `PES_MIGRATION_DATABASE_URL` (Preview-only migration connection to the isolated branch)
 - `PES_INGESTION_AUDIT_DATABASE_URL` (isolated Preview audit schema)
+- `PES_NEON_FTS_DATABASE_URL` (read-only Preview lexical retrieval from approved chunks)
 - `PES_PRISMA_DATABASE_URL` (local/non-Preview audit fallback; not selected by Preview while the dedicated audit URL is present)
 
 These variables must be restricted to the feature branch Preview environment. No Production environment variable was changed.
