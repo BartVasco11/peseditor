@@ -15,18 +15,58 @@ const CANONICAL_PLAYERS: Record<
   string,
   { id: string; displayName: string; nationality: string }
 > = {
-  'dino-zoff.html': { id: '32764', displayName: 'DINO ZOFF', nationality: 'Italy' },
+  'dino-zoff.html': {
+    id: '32764',
+    displayName: 'DINO ZOFF',
+    nationality: 'Italy',
+  },
   'pele.html': { id: '42898', displayName: 'PELÉ', nationality: 'Brazil' },
-  'j-cruyff.html': { id: '71801', displayName: 'CRUYFF', nationality: 'Netherlands' },
-  'lev-yashin.html': { id: '5776', displayName: 'LEV YASHIN', nationality: 'Russia' },
-  'beckenbauer.html': { id: '40715', displayName: 'BECKENBAUER', nationality: 'Germany' },
-  'di-stefano.html': { id: '33633', displayName: 'DI STÉFANO', nationality: 'Argentina' },
+  'j-cruyff.html': {
+    id: '71801',
+    displayName: 'CRUYFF',
+    nationality: 'Netherlands',
+  },
+  'lev-yashin.html': {
+    id: '5776',
+    displayName: 'LEV YASHIN',
+    nationality: 'Russia',
+  },
+  'beckenbauer.html': {
+    id: '40715',
+    displayName: 'BECKENBAUER',
+    nationality: 'Germany',
+  },
+  'di-stefano.html': {
+    id: '33633',
+    displayName: 'DI STÉFANO',
+    nationality: 'Argentina',
+  },
   'cafu.html': { id: '54720', displayName: 'CAFU', nationality: 'Brazil' },
-  'maradona.html': { id: '33702', displayName: 'MARADONA', nationality: 'Argentina' },
-  'b-charlton.html': { id: '4882', displayName: 'BOBBY CHARLTON', nationality: 'England' },
-  'michel-platini.html': { id: '9129', displayName: 'PLATINI', nationality: 'France' },
-  'roberto-carlos.html': { id: '43989', displayName: 'ROBERTO CARLOS', nationality: 'Brazil' },
-  'passarella.html': { id: '33944', displayName: 'PASSARELLA', nationality: 'Argentina' },
+  'maradona.html': {
+    id: '33702',
+    displayName: 'MARADONA',
+    nationality: 'Argentina',
+  },
+  'b-charlton.html': {
+    id: '4882',
+    displayName: 'BOBBY CHARLTON',
+    nationality: 'England',
+  },
+  'michel-platini.html': {
+    id: '9129',
+    displayName: 'PLATINI',
+    nationality: 'France',
+  },
+  'roberto-carlos.html': {
+    id: '43989',
+    displayName: 'ROBERTO CARLOS',
+    nationality: 'Brazil',
+  },
+  'passarella.html': {
+    id: '33944',
+    displayName: 'PASSARELLA',
+    nationality: 'Argentina',
+  },
 };
 
 type SourceDocument = {
@@ -83,12 +123,17 @@ function textField(value: unknown): string | undefined {
 }
 
 function numberField(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    ? value.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim().length > 0,
+      )
     : [];
 }
 
@@ -99,43 +144,64 @@ function curateSource(source: SourceDocument) {
     reviewStatus: 'approved_for_ingestion' as const,
     verificationStatus: 'unverified_source_content' as const,
     reliability: 'low' as const,
-    ...(pickString('queueStatus') ? { queueStatus: pickString('queueStatus') } : {}),
-    ...(pickString('suggestedRoute') ? { suggestedRoute: pickString('suggestedRoute') } : {}),
-    ...(pickString('sourceDocument') ? { sourceDocument: pickString('sourceDocument') } : {}),
+    ...(pickString('queueStatus')
+      ? { queueStatus: pickString('queueStatus') }
+      : {}),
+    ...(pickString('suggestedRoute')
+      ? { suggestedRoute: pickString('suggestedRoute') }
+      : {}),
+    ...(pickString('sourceDocument')
+      ? { sourceDocument: pickString('sourceDocument') }
+      : {}),
     sourceParagraphs: Array.isArray(curation.sourceParagraphs)
-      ? curation.sourceParagraphs.filter((value): value is number => Number.isInteger(value) && Number(value) > 0)
+      ? curation.sourceParagraphs.filter(
+          (value): value is number =>
+            Number.isInteger(value) && Number(value) > 0,
+        )
       : [],
     sourceTiers: stringArray(curation.sourceTiers),
-    ...(pickString('captureMethod') ? { captureMethod: pickString('captureMethod') } : {}),
-    ...(pickString('captureCompleteness') ? { captureCompleteness: pickString('captureCompleteness') } : {}),
-    ...(pickString('curatorialUse') ? { curatorialUse: pickString('curatorialUse') } : {}),
+    ...(pickString('captureMethod')
+      ? { captureMethod: pickString('captureMethod') }
+      : {}),
+    ...(pickString('captureCompleteness')
+      ? { captureCompleteness: pickString('captureCompleteness') }
+      : {}),
+    ...(pickString('curatorialUse')
+      ? { curatorialUse: pickString('curatorialUse') }
+      : {}),
     reviewFlags: stringArray(curation.reviewFlags),
   };
 }
 
-function buildVersionDocument(source: SourceDocument): NormalizedFootballDocument {
+function buildVersionDocument(
+  source: SourceDocument,
+): NormalizedFootballDocument {
   const profile = extractProfile(source.content);
   const sourceUrl = new URL(source.sourceUrl);
   const fileName = sourceUrl.pathname.split('/').filter(Boolean).at(-1) ?? '';
   const canonical = CANONICAL_PLAYERS[fileName];
-  if (!canonical) throw new Error('canonical_identity_mapping_missing:' + fileName);
+  if (!canonical)
+    throw new Error(`canonical_identity_mapping_missing:${fileName}`);
 
   const sourceName =
     textField(profile.name) ?? textField(profile.name_as_printed);
   const sourceNationality =
     textField(profile.nation) ?? textField(profile.nation_as_printed);
   if (!sourceName || !sourceNationality) {
-    throw new Error('source_identity_incomplete:' + fileName);
+    throw new Error(`source_identity_incomplete:${fileName}`);
   }
 
   const positions = stringArray(
     profile.positions_source_codes ?? profile.source_position_codes,
   );
   const sourceVersion =
-    source.content.match(/^Source version:\s*(.+)$/m)?.[1]?.trim() ?? 'not_stated';
+    source.content.match(/^Source version:\s*(.+)$/m)?.[1]?.trim() ??
+    'not_stated';
   const publicationDate =
     source.content.match(/^Publication date:\s*(.+)$/m)?.[1]?.trim() ?? null;
-  const explicitPES2013 = /PES\s*2013/i.test(source.title + ' ' + sourceVersion);
+  const explicitPES2013 = /PES\s*2013/i.test(
+    `${source.title} ${sourceVersion}`,
+  );
 
   return normalizeFootballDocument({
     sourceUrl: source.sourceUrl,
@@ -152,14 +218,22 @@ function buildVersionDocument(source: SourceDocument): NormalizedFootballDocumen
       entityType: 'player',
       displayName: sourceName,
       nationality: sourceNationality,
-      sourcePlayerId: 'pesstats-e-frain:' + fileName,
+      sourcePlayerId: `pesstats-e-frain:${fileName}`,
       canonicalPlayerId: canonical.id,
       sourceGame: explicitPES2013 ? 'PES 2013' : 'PES (edition ambiguous)',
       versionLabel: source.title.slice(0, 128),
-      ...(numberField(profile.age) !== undefined ? { age: numberField(profile.age) } : {}),
-      ...(numberField(profile.height_cm) !== undefined ? { heightCm: numberField(profile.height_cm) } : {}),
-      ...(numberField(profile.weight_kg) !== undefined ? { weightKg: numberField(profile.weight_kg) } : {}),
-      ...(textField(profile.stronger_foot) ? { strongerFoot: textField(profile.stronger_foot) } : {}),
+      ...(numberField(profile.age) !== undefined
+        ? { age: numberField(profile.age) }
+        : {}),
+      ...(numberField(profile.height_cm) !== undefined
+        ? { heightCm: numberField(profile.height_cm) }
+        : {}),
+      ...(numberField(profile.weight_kg) !== undefined
+        ? { weightKg: numberField(profile.weight_kg) }
+        : {}),
+      ...(textField(profile.stronger_foot)
+        ? { strongerFoot: textField(profile.stronger_foot) }
+        : {}),
       ...(positions[0] ? { registeredPosition: positions[0] } : {}),
       positions,
       attributes: {},
@@ -187,7 +261,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   if (!process.env.GLAVISTED_INDEX_SECRET) {
-    return NextResponse.json({ error: 'preview_ingestion_secret_not_configured' }, { status: 503 });
+    return NextResponse.json(
+      { error: 'preview_ingestion_secret_not_configured' },
+      { status: 503 },
+    );
   }
 
   const params = new URL(request.url).searchParams;
@@ -195,7 +272,10 @@ export async function GET(request: Request) {
   const dryRun = params.get('dryRun') === '1';
   const totalBatches = 3;
   if (!Number.isInteger(batch) || batch < 1 || batch > totalBatches) {
-    return NextResponse.json({ error: 'batch_must_be_between_1_and_3' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'batch_must_be_between_1_and_3' },
+      { status: 400 },
+    );
   }
 
   try {
@@ -211,7 +291,11 @@ export async function GET(request: Request) {
 
     if (sourceDocuments.length !== 12) {
       return NextResponse.json(
-        { error: 'approved_profile_count_mismatch', expected: 12, found: sourceDocuments.length },
+        {
+          error: 'approved_profile_count_mismatch',
+          expected: 12,
+          found: sourceDocuments.length,
+        },
         { status: 409 },
       );
     }
@@ -223,7 +307,7 @@ export async function GET(request: Request) {
         sourceName: document.entityRecord?.displayName ?? source.title,
         canonicalPlayerId:
           document.entityRecord?.entityType === 'player'
-            ? document.entityRecord.canonicalPlayerId ?? null
+            ? (document.entityRecord.canonicalPlayerId ?? null)
             : null,
         sourceGame:
           document.entityRecord?.entityType === 'player'
@@ -231,7 +315,10 @@ export async function GET(request: Request) {
             : null,
       };
     });
-    const selected = candidates.slice((batch - 1) * BATCH_SIZE, batch * BATCH_SIZE);
+    const selected = candidates.slice(
+      (batch - 1) * BATCH_SIZE,
+      batch * BATCH_SIZE,
+    );
 
     if (dryRun) {
       return NextResponse.json({
@@ -291,7 +378,8 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         error: 'player_version_batch_failed',
-        message: error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+        message:
+          error instanceof Error ? error.message.slice(0, 500) : 'unknown',
       },
       { status: 503 },
     );
