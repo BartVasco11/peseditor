@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 
-const sourceProviders = ['firecrawl', 'jina', 'tavily', 'scrapingbee', 'manual'] as const;
+const sourceProviders = [
+  'firecrawl',
+  'jina',
+  'tavily',
+  'scrapingbee',
+  'manual',
+] as const;
 const corpora = [
   'football_general',
   'football_knowledge',
@@ -62,15 +68,74 @@ export class FootballDocumentValidationError extends Error {
   }
 }
 
+const BLOCKED_SOURCE_TOKENS = [
+  'basededadosdatabela1txt',
+  'basededadospdf',
+  'basededadoscsvdestruncadocsv',
+  'listadejogadoresrowscsv',
+  'listadejogadoresrowssql',
+  'planilhapes2013ultimateeditorv541csv',
+];
+
+function normalizeGuardToken(value: string) {
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function looksLikeCanonicalPlayerRosterRow(line: string) {
+  if (line.length < 80) return false;
+  const fields = [',', ';', '\t']
+    .map((delimiter) => line.split(delimiter))
+    .sort((left, right) => right.length - left.length)[0];
+
+  if (fields.length < 30 || !/^\d{3,8}$/.test(fields[0]?.trim() ?? '')) {
+    return false;
+  }
+  if (!/\p{L}/u.test(fields[1] ?? '')) return false;
+  const numericTail = fields
+    .slice(2)
+    .filter((field) => /^\s*-?\d+(?:\.\d+)?\s*$/.test(field ?? '')).length;
+  return numericTail >= 20;
+}
+
+function assertNotCanonicalPlayerRoster(value: {
+  sourceUrl: string;
+  title: string;
+  sourceKind: string;
+  content: string;
+}) {
+  const sourceIdentity = normalizeGuardToken(
+    [value.sourceUrl, value.title, value.sourceKind].join(' '),
+  );
+  if (BLOCKED_SOURCE_TOKENS.some((token) => sourceIdentity.includes(token))) {
+    throw new FootballDocumentValidationError(
+      'Canonical player roster exports are not accepted by the document ingestion pipeline.',
+    );
+  }
+
+  if (value.content.split(/\r?\n/).some(looksLikeCanonicalPlayerRosterRow)) {
+    throw new FootballDocumentValidationError(
+      'Canonical player attribute rows must use the dedicated canonical player workflow.',
+    );
+  }
+}
+
 function assertPublicHttpUrl(rawUrl: string) {
   const url = new URL(rawUrl);
 
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new FootballDocumentValidationError('Source URL must use HTTP or HTTPS.');
+    throw new FootballDocumentValidationError(
+      'Source URL must use HTTP or HTTPS.',
+    );
   }
 
   if (url.username || url.password) {
-    throw new FootballDocumentValidationError('Source URL must not contain credentials.');
+    throw new FootballDocumentValidationError(
+      'Source URL must not contain credentials.',
+    );
   }
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -88,9 +153,14 @@ function assertPublicHttpUrl(rawUrl: string) {
         /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
         hostname.startsWith('169.254.'))) ||
     (ipVersion === 6 &&
-      (hostname === '::1' || hostname.startsWith('fc') || hostname.startsWith('fd') || hostname.startsWith('fe80:')))
+      (hostname === '::1' ||
+        hostname.startsWith('fc') ||
+        hostname.startsWith('fd') ||
+        hostname.startsWith('fe80:')))
   ) {
-    throw new FootballDocumentValidationError('Private or loopback source URLs are not accepted.');
+    throw new FootballDocumentValidationError(
+      'Private or loopback source URLs are not accepted.',
+    );
   }
 
   url.hash = '';
@@ -111,6 +181,12 @@ export function normalizeFootballDocument(
 
   const value = parsed.data;
   const sourceUrl = assertPublicHttpUrl(value.sourceUrl);
+  assertNotCanonicalPlayerRoster({
+    sourceUrl,
+    title: value.title,
+    sourceKind: value.sourceKind,
+    content: value.content,
+  });
   const relatedSources = value.relatedSources.map(assertPublicHttpUrl);
 
   if (
@@ -123,18 +199,22 @@ export function normalizeFootballDocument(
     );
   }
 
-  const canonicalContent = value.content.normalize('NFC').replace(/\r\n?/g, '\n');
+  const canonicalContent = value.content
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n');
   const hashInput = [
     sourceUrl,
     value.corpus,
     value.language.toLowerCase(),
     canonicalContent,
   ].join('\n\u0000\n');
-  const contentHash = createHash('sha256').update(hashInput, 'utf8').digest('hex');
+  const contentHash = createHash('sha256')
+    .update(hashInput, 'utf8')
+    .digest('hex');
 
   return {
     schemaVersion: 1,
-    documentId: 'football-doc:' + contentHash,
+    documentId: `football-doc:${contentHash}`,
     contentHash,
     sourceUrl,
     sourceProvider: value.sourceProvider,

@@ -4,6 +4,7 @@ import {
   normalizeFootballDocument,
   type NormalizedFootballDocument,
 } from '@/lib/ingestion/football-document';
+import { indexFootballDocumentVectors } from '@/lib/ai/football-vector';
 import { persistFootballDocument } from '@/lib/ingestion/mongodb';
 import { NextResponse } from 'next/server';
 
@@ -70,6 +71,49 @@ export async function POST(request: Request) {
 
   try {
     const result = await persistFootballDocument(document);
+    let vectorIndex: {
+      indexed: boolean;
+      reason: string | null;
+      chunks: number;
+    } = {
+      indexed: false,
+      reason: 'indexing_not_attempted',
+      chunks: 0,
+    };
+
+    try {
+      if (
+        document.corpus === 'football_general' ||
+        document.corpus === 'football_knowledge' ||
+        document.corpus === 'football_games'
+      ) {
+        vectorIndex = await indexFootballDocumentVectors({
+          ...document,
+          corpus: document.corpus as
+            | 'football_general'
+            | 'football_knowledge'
+            | 'football_games',
+        });
+      } else {
+        vectorIndex = {
+          indexed: false,
+          reason: 'domain_pipeline_pending',
+          chunks: 0,
+        };
+      }
+    } catch (indexError) {
+      console.error(
+        'Football document vector indexing failed.',
+        indexError instanceof Error
+          ? indexError.message
+          : 'Unknown vector indexing error.',
+      );
+      vectorIndex = {
+        indexed: false,
+        reason: 'vector_provider_error',
+        chunks: 0,
+      };
+    }
 
     return NextResponse.json(
       {
@@ -79,6 +123,7 @@ export async function POST(request: Request) {
         duplicate: result.duplicate,
         documentId: result.documentId,
         contentHash: result.contentHash,
+        vectorIndex,
       },
       { status: result.inserted ? 201 : 200 },
     );

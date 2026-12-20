@@ -36,7 +36,9 @@ export async function GET(request: Request) {
       content: row.content,
       language: row.language,
       titlePath: row.title_path,
-      score: Number(row.score.toFixed(6)),
+      sourceUrl: row.source_url,
+      sources: row.sources,
+      score: Number(row.score.toFixed(8)),
     })),
   });
 }

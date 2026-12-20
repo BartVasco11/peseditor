@@ -1,14 +1,20 @@
-name: Football ingestion tests
+name: Football ingestion and RAG tests
 
 on:
   push:
     branches: [feat/football-document-ingestion]
     paths:
       - 'app/api/football-ingestion/**'
+      - 'app/api/football-rag/**'
       - 'lib/ingestion/**'
+      - 'lib/ai/football-rag.ts'
+      - 'lib/ai/football-vector.ts'
+      - 'lib/ai/pollinations-image-model.unit.test.ts'
       - 'scripts/ensure-football-ingestion-indexes.ts'
       - 'tests/football-document-ingestion.test.ts'
       - 'tests/football-document-store.test.ts'
+      - 'docs/football-document-ingestion.md'
+      - 'docs/football-rag.md'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/football-ingestion-tests.yml'
@@ -16,10 +22,16 @@ on:
     branches: [main]
     paths:
       - 'app/api/football-ingestion/**'
+      - 'app/api/football-rag/**'
       - 'lib/ingestion/**'
+      - 'lib/ai/football-rag.ts'
+      - 'lib/ai/football-vector.ts'
+      - 'lib/ai/pollinations-image-model.unit.test.ts'
       - 'scripts/ensure-football-ingestion-indexes.ts'
       - 'tests/football-document-ingestion.test.ts'
       - 'tests/football-document-store.test.ts'
+      - 'docs/football-document-ingestion.md'
+      - 'docs/football-rag.md'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/football-ingestion-tests.yml'
@@ -28,7 +40,7 @@ permissions:
   contents: read
 
 jobs:
-  ingestion-tests:
+  ingestion-and-rag-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,5 +52,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec biome check app/api/football-ingestion/route.ts lib/ingestion/mongodb.ts lib/ingestion/football-document-store.ts scripts/ensure-football-ingestion-indexes.ts
-      - run: pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
+      - run: pnpm exec biome check app/api/football-ingestion/route.ts app/api/football-rag/search/route.ts lib/ingestion/mongodb.ts lib/ingestion/football-document.ts lib/ingestion/football-document-store.ts lib/ai/football-rag.ts lib/ai/football-vector.ts scripts/ensure-football-ingestion-indexes.ts tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
+      - run: pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts lib/ai/pollinations-image-model.unit.test.ts
+      - run: pnpm exec tsc --noEmit --incremental false --pretty false

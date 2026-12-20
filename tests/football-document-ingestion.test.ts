@@ -27,7 +27,10 @@ test('normalizes provenance and creates a deterministic content hash', () => {
   assert.equal(first.documentId, second.documentId);
   assert.equal(first.contentHash.length, 64);
   assert.equal(first.language, 'pt-br');
-  assert.equal(first.sourceUrl, 'https://example.org/history/player?utm_source=test');
+  assert.equal(
+    first.sourceUrl,
+    'https://example.org/history/player?utm_source=test',
+  );
   assert.equal(first.content, 'First paragraph.\nSecond paragraph.');
   assert.equal(first.reliability, 'low');
   assert.equal(first.verificationStatus, 'unverified_source_content');
@@ -57,18 +60,30 @@ test('accepts every configured football corpus', () => {
 
 test('rejects local and loopback source URLs', () => {
   assert.throws(
-    () => normalizeFootballDocument({ ...validInput, sourceUrl: 'http://127.0.0.1/admin' }),
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        sourceUrl: 'http://127.0.0.1/admin',
+      }),
     FootballDocumentValidationError,
   );
   assert.throws(
-    () => normalizeFootballDocument({ ...validInput, sourceUrl: 'http://metadata.google.internal/' }),
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        sourceUrl: 'http://metadata.google.internal/',
+      }),
     FootballDocumentValidationError,
   );
 });
 
 test('rejects unsupported URL protocols', () => {
   assert.throws(
-    () => normalizeFootballDocument({ ...validInput, sourceUrl: 'file:///etc/passwd' }),
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        sourceUrl: 'file:///etc/passwd',
+      }),
     FootballDocumentValidationError,
   );
 });
@@ -91,7 +106,36 @@ test('rejects invalid or oversized document payloads', () => {
     FootballDocumentValidationError,
   );
   assert.throws(
-    () => normalizeFootballDocument({ ...validInput, content: 'x'.repeat(250_001) }),
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        content: 'x'.repeat(250_001),
+      }),
     FootballDocumentValidationError,
+  );
+});
+
+test('blocks canonical player roster exports from the document pipeline', () => {
+  const sourceNamedLikeCanonicalExport = {
+    ...validInput,
+    sourceUrl: 'https://example.org/base-de-dados-da-tabela-1.txt',
+  };
+  assert.throws(
+    () => normalizeFootballDocument(sourceNamedLikeCanonicalExport),
+    /Canonical player roster exports/,
+  );
+
+  const rosterRow = [
+    '123456',
+    'Historical Player',
+    ...Array(28).fill('82'),
+  ].join(';');
+  assert.throws(
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        content: `Player export header\n${rosterRow}\nEnd of export`,
+      }),
+    /Canonical player attribute rows/,
   );
 });

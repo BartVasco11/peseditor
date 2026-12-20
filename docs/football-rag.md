@@ -1,6 +1,6 @@
-# Football RAG search
+# Football RAG search (hybrid)
 
-The authenticated endpoint `GET /api/football-rag/search` searches the Neon `football_rag.chunks` corpus using PostgreSQL full-text search.
+The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Neon PostgreSQL with semantic retrieval from Qdrant and Pinecone.
 
 ## Request
 
@@ -8,18 +8,40 @@ The authenticated endpoint `GET /api/football-rag/search` searches the Neon `foo
 GET /api/football-rag/search?q=futebol&limit=5
 ```
 
-A valid application session is required. The `q` parameter must contain 1–200 characters. `limit` is clamped to 1–10 (default 5).
+A valid application session is required. The `q` parameter must contain 1–200 characters. `limit` is clamped to 1–5.
+
+## Retrieval pipeline
+
+1. Normalize the query and build a PostgreSQL `tsquery` for lexical retrieval.
+2. Generate a Jina `jina-embeddings-v3` query vector (1024 dimensions).
+3. Search Qdrant `football_knowledge_v1` and Pinecone namespace `game-knowledge`.
+4. Fuse ranked results using Reciprocal Rank Fusion (RRF).
+5. Return the highest-ranked chunks with source provenance and retrieval-source labels.
+
+The vector adapters accept Qdrant payload text in either `text` or `content`, and Pinecone metadata text in `text`. Provider failures are isolated so an unavailable vector destination does not automatically suppress results from another available retrieval path.
 
 ## Response
 
-The response contains `query`, `count`, and `results`. Each result includes `chunkId`, `chunkIndex`, `content`, `language`, `titlePath`, and a full-text relevance `score`. Local source paths and credentials are not returned.
+The response contains `query`, `count`, and `results`. Each result includes:
 
-## Database access
+- `chunkId`, `chunkIndex`, `content`
+- `language`, `titlePath`, `sourceUrl`
+- `sources` (one or more of `neon_fts`, `qdrant`, `pinecone`)
+- `score` (RRF fusion score)
 
-Configure `NEON_DATABASE_URL` as a sensitive Vercel environment variable using the `peseditor_rag_reader` role. This role has read access to `football_rag` and no insert/update privileges. The route runs server-side only.
+Local source paths and credentials are not returned.
 
-## Current indexing state
+## Runtime variables
 
-- 14,978 source-corpus chunks are loaded and full-text indexed.
-- 7,939 canonical PES 2013 player records are loaded into `football_rag.canonical_players`.
-- Jina/OpenAI vector embeddings have not yet been generated. This endpoint uses PostgreSQL full-text search, not vector similarity.
+- `NEON_DATABASE_URL`: read-only Neon connection for `football_rag` lexical search.
+- `JINA_API_KEY`: Jina embeddings.
+- `QDRANT_URL` and `QDRANT_API_KEY`: Qdrant semantic retrieval.
+- `PINECONE_PES_DT04_HOST` and `PINECONE_API_KEY`: Pinecone semantic retrieval.
+
+For the feature rollout, vector credentials must be scoped to the `feat/football-document-ingestion` Preview branch. Do not configure them in Production as part of this work.
+
+## Current data and validation notes
+
+- The existing Neon source-corpus index has 14,978 chunks and 7,939 canonical PES 2013 player records in `football_rag.canonical_players`.
+- Earlier local pilot validation used Jina `jina-embeddings-v3` with 1024 dimensions and confirmed retrieval from Qdrant and Pinecone.
+- The Preview application integration still requires authenticated end-to-end testing after its environment variables are configured. Local unit tests do not prove remote provider connectivity or Preview deployment readiness.
