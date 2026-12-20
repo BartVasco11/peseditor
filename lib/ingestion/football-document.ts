@@ -13,6 +13,7 @@ const sourceProviders = [
 ] as const;
 const corpora = [
   'football_general',
+  'football_language',
   'football_knowledge',
   'football_games',
   'football_players',
@@ -31,6 +32,14 @@ const curationSchema = z
       'rejected',
       'excluded',
     ]),
+    verificationStatus: z
+      .enum([
+        'unverified_source_content',
+        'verified_source_transcription',
+        'verified_primary_source',
+      ])
+      .optional(),
+    reliability: z.enum(['low', 'medium', 'high']).optional(),
     queueStatus: z.string().trim().max(120).optional(),
     suggestedRoute: z.string().trim().max(160).optional(),
     sourceDocument: z.string().trim().max(200).optional(),
@@ -55,12 +64,14 @@ const entityRecordBaseSchema = z.object({
 const playerEntityRecordSchema = entityRecordBaseSchema.extend({
   entityType: z.literal('player'),
   sourcePlayerId: z.string().trim().min(1).max(128),
+  canonicalPlayerId: z.string().trim().min(1).max(128).optional(),
   sourceGame: z.string().trim().min(1).max(128),
   versionLabel: z.string().trim().min(1).max(128),
   sourceSeason: z.string().trim().max(64).optional(),
   jerseyName: z.string().trim().max(80).optional(),
   teams: z.string().trim().max(200).optional(),
   age: z.number().int().min(0).max(60).optional(),
+  ageRange: z.string().trim().max(40).optional(),
   heightCm: z.number().int().min(100).max(250).optional(),
   weightKg: z.number().min(30).max(200).optional(),
   strongerFoot: z.string().trim().max(20).optional(),
@@ -76,10 +87,16 @@ const playerEntityRecordSchema = entityRecordBaseSchema.extend({
 
 const staffEntityRecordSchema = entityRecordBaseSchema.extend({
   entityType: z.literal('staff'),
+  sourceStaffId: z.string().trim().min(1).max(128).optional(),
+  canonicalStaffId: z.string().trim().min(1).max(128).optional(),
   sourceRole: z.string().trim().max(100).optional(),
   sourceTeam: z.string().trim().max(120).optional(),
   sourceSeason: z.string().trim().max(64).optional(),
   versionLabel: z.string().trim().max(128).optional(),
+  age: z.number().int().min(0).max(100).optional(),
+  ageRange: z.string().trim().max(40).optional(),
+  heightCm: z.number().int().min(100).max(250).optional(),
+  weightKg: z.number().min(30).max(200).optional(),
   attributes: z
     .record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
     .default({}),
@@ -184,8 +201,11 @@ export type NormalizedFootballDocument = {
   relatedSources: string[];
   entityRecord?: z.infer<typeof entityRecordSchema>;
   curation?: z.infer<typeof curationSchema>;
-  reliability: 'low';
-  verificationStatus: 'unverified_source_content';
+  reliability: 'low' | 'medium' | 'high';
+  verificationStatus:
+    | 'unverified_source_content'
+    | 'verified_source_transcription'
+    | 'verified_primary_source';
 };
 
 export class FootballDocumentValidationError extends Error {
@@ -361,7 +381,8 @@ export function normalizeFootballDocument(
     relatedSources,
     ...(value.entityRecord ? { entityRecord: value.entityRecord } : {}),
     ...(value.curation ? { curation: value.curation } : {}),
-    reliability: 'low',
-    verificationStatus: 'unverified_source_content',
+    reliability: value.curation?.reliability ?? 'low',
+    verificationStatus:
+      value.curation?.verificationStatus ?? 'unverified_source_content',
   };
 }

@@ -188,3 +188,79 @@ Unit tests use an in-memory fake collection; they do not connect to Atlas or wri
 - Neon FTS: 79 approved chunks indexed in `football_rag.approved_chunks`; the app connects with a read-only role.
 - Prisma audit: ten source rows and ten completed ingestion jobs.
 - Remaining queue: 600 entries are not approved; 532 still await capture, 14 await visual transcription, and two require manual access. The remaining captured entries still require source-specific review.
+
+
+## Canonical comparator and historical-peak attribute cap
+
+Weaviate FootballKnowledgeIndex is the source of the canonical benchmark snapshot. Upstash Redis caches the snapshot under pes:canonical:benchmarks:v1 for 24 hours. The current expected population is 7,939 canonical player profiles and 70 canonical Staff profiles; the cache refuses to refresh or serve a snapshot with different counts or duplicate canonical IDs.
+
+For every structured alternative player/staff version:
+
+1. Resolve by explicit canonicalPlayerId / canonicalStaffId when supplied; otherwise resolve by normalized display name and nationality.
+2. Keep homonyms distinct. Nationality is part of the identity key (Luis Suárez ESP/URU and Pepe BRA/POR).
+3. If a canonical match is found, compare every numeric attribute with its canonical counterpart and persist min(alternative, canonical).
+4. Record original values, capped values, cap events, canonical ID, matching method, canonical source hash, and unresolved attributes in raw_record and ingestion audit metadata.
+5. Missing or unmapped attributes do not block the version row. Persist mapped numeric attributes only after applying min(alternative, canonical); keep unresolved numeric values in raw_record.attributeCap.unresolvedAttributes, never in attributes_json, until their crosswalk is verified.
+6. Ambiguous identity, nationality conflict, invalid explicit ID, or unavailable benchmark also does not block metadata ingestion. Persist the version with canonical ID null, preserve nonnumeric metadata, and quarantine numeric attributes for later reconciliation. Never guess an Id.
+7. If no canonical name match exists after a successful benchmark lookup, persist the version as noncanonical. A conflicting nationality is not treated as noncanonical; its numeric attributes remain quarantined until identity is resolved.
+8. Persist age or ageRange, heightCm, weightKg, source season, and historical reference date/period when available. Missing physical fields remain explicitly listed in raw_record.physicalProfile.missingFields; do not copy the canonical age-25 snapshot into a different historical phase.
+
+Supabase remains read-only. The Preview audit connection may be isolated in Neon, but person_entity, player_version, and staff_version are written only to PES_PRISMA_DATABASE_URL.
+
+## Weaviate query capability status
+
+The current Weaviate cluster reports version 1.33.1; its GraphQL endpoint is disabled. REST object pagination is operational and is used to hydrate the Redis benchmark cache. Player/Staff source chunks are also written to Weaviate with their Jina vectors. However, the current Vercel RAG retrieval path does not yet query Weaviate; weaviateSearch readiness remains false. The app continues to retrieve from approved Qdrant/Pinecone/Neon FTS sources until a supported Weaviate gRPC query client or a cluster query capability is enabled. Indexing success is therefore reported as weaviate_indexed_search_pending, not as completed hybrid retrieval.
+
+## Backblaze B2 object storage
+
+Backblaze B2 replaces Vercel Blob for chat attachments and the new visual/document asset pipeline. The bucket is private; uploads use S3-compatible SigV4 presigned PUT URLs and downloads use short-lived signed GET redirects. The old Cloudflare Workers AI variables are unrelated to object storage and remain only for the optional image-generation provider.
+
+### Chat attachments
+
+- POST /api/files/upload accepts only small JSON metadata (filename, MIME type, byte size, and client-computed SHA-256); it never receives the binary body.
+- The API checks the authenticated user's duplicate hash, creates a user-scoped object key, and returns a 15-minute S3-compatible presigned PUT URL.
+- The browser sends the file directly to the private B2 bucket. This bypasses Vercel's function request-body limit and removes the old 5 MiB application limit.
+- The client currently caps browser uploads at 1 GiB to bound memory while computing SHA-256 with Web Crypto. Backblaze single PUT supports up to 5 GiB; files above 5 GiB require multipart upload, which is not yet implemented.
+- POST /api/files/complete verifies byte size, MIME type, and SHA-256 using a signed B2 HEAD request before writing metadata to MongoDB PES.chat_file_assets.
+- The persistent application URL is /api/files/{assetId}; GET checks the authenticated owner and redirects to a fresh 15-minute B2 download URL.
+- The B2 bucket CORS policy must allow PUT from the exact Vercel Preview origin and the signed Content-Type and x-amz-meta-sha256 headers.
+
+### Visual assets and source images
+
+1. POST /api/football-ingestion/assets/upload-url validates metadata, checks SHA-256 deduplication, and returns a 15-minute presigned PUT URL.
+2. The client uploads the binary directly to B2 using the returned Content-Type and x-amz-meta-sha256 headers. Single PUT is supported up to 5 GB; multipart upload is not implemented yet.
+3. POST /api/football-ingestion/assets/complete verifies byte size, MIME type, and SHA-256 through B2 HEAD, then stores metadata in MongoDB PES.football_visual_assets.
+4. If OCR text is supplied, it is normalized and stored as a football document, then routed to the corpus destination. OCR candidate arrays and per-field validation states remain attached to the visual asset record.
+5. OCR candidates are not automatically converted into player versions. For Glavisted, the name transcription is validated separately from nationality and position codes.
+
+### Glavisted visual import checkpoint
+
+- 700 OCR candidate names manually checked.
+- 78 spelling corrections applied.
+- Luis Suárez (Spain/Uruguay) and Pepe (Brazil/Portugal) remain distinct identities.
+- 296 position codes and 60 nationality codes remain pending visual validation.
+- A second OCR pass produced 527 proposed position/nationality splits and 173 unresolved rows. These are suggestions only; none were auto-approved. The 296 position-code and 60 nationality-code manual review queues remain authoritative.
+- All 14 source images are approved for import.
+- The T200 URL was reconciled against the original page HTML; all 14 image downloads now pass.
+
+The approved images can be uploaded after the B2 bucket credentials are configured. Do not import the pending position/nationality codes as structured player versions.
+
+### Required Backblaze environment
+
+- BACKBLAZE_B2_ENDPOINT
+- BACKBLAZE_B2_REGION
+- BACKBLAZE_B2_BUCKET
+- BACKBLAZE_B2_KEY_ID
+- BACKBLAZE_B2_APPLICATION_KEY
+
+Do not put application keys in source control. Configure them only in the isolated Preview environment until the B2 upload and download smoke tests pass.
+
+
+### Backblaze bucket CORS
+
+The browser-to-B2 visual asset upload requires a bucket CORS rule for the exact Vercel Preview origin (and, only after approval, the production origin):
+
+- Allowed methods: PUT, GET, HEAD.
+- Allowed request headers: Content-Type, x-amz-meta-sha256.
+- Exposed response headers: Content-Length, Content-Type, x-amz-meta-sha256.
+- Keep the bucket private; do not enable public bucket access.

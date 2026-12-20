@@ -44,6 +44,7 @@ test('normalizes provenance and creates a deterministic content hash', () => {
 test('accepts every configured football corpus', () => {
   const corpora = [
     'football_general',
+    'football_language',
     'football_knowledge',
     'football_games',
     'football_players',

@@ -83,25 +83,7 @@ export async function POST(request: Request) {
     };
 
     try {
-      if (
-        document.corpus === 'football_general' ||
-        document.corpus === 'football_knowledge' ||
-        document.corpus === 'football_games'
-      ) {
-        vectorIndex = await indexFootballDocumentVectors({
-          ...document,
-          corpus: document.corpus as
-            | 'football_general'
-            | 'football_knowledge'
-            | 'football_games',
-        });
-      } else {
-        vectorIndex = {
-          indexed: false,
-          reason: 'domain_pipeline_pending',
-          chunks: 0,
-        };
-      }
+      vectorIndex = await indexFootballDocumentVectors(document);
     } catch (indexError) {
       console.error(
         'Football document vector indexing failed.',

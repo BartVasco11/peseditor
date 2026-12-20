@@ -1,0 +1,129 @@
+import { NextResponse } from 'next/server';
+
+import {
+  FootballDocumentValidationError,
+  normalizeFootballDocument,
+} from '@/lib/ingestion/football-document';
+import { indexFootballDocumentVectors } from '@/lib/ai/football-vector';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const MAX_DOCUMENTS_PER_REQUEST = 8;
+const ALLOWED_CORPORA = new Set([
+  'football_language',
+  'football_general',
+  'football_players',
+]);
+
+export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === 'production') {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
+
+  const secret = process.env.GLAVISTED_INDEX_SECRET;
+  if (!secret || request.headers.get('authorization') !== 'Bearer ' + secret) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
+  }
+
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    !Array.isArray((body as { documents?: unknown }).documents)
+  ) {
+    return NextResponse.json({ error: 'documents_array_required' }, { status: 400 });
+  }
+
+  const documents = (body as { documents: unknown[] }).documents;
+  if (
+    documents.length === 0 ||
+    documents.length > MAX_DOCUMENTS_PER_REQUEST
+  ) {
+    return NextResponse.json(
+      { error: 'invalid_batch_size', maximum: MAX_DOCUMENTS_PER_REQUEST },
+      { status: 400 },
+    );
+  }
+
+  const results: Array<{
+    documentId: string;
+    corpus: string;
+    chunks: number;
+    reason: string | null;
+  }> = [];
+
+  for (const input of documents) {
+    if (!input || typeof input !== 'object') {
+      return NextResponse.json({ error: 'invalid_document' }, { status: 400 });
+    }
+
+    const candidate = input as Record<string, unknown>;
+    if (
+      candidate.sourceProvider !== 'manual' ||
+      typeof candidate.sourceUrl !== 'string' ||
+      !candidate.sourceUrl.startsWith('https://glavisted.blogspot.com/') ||
+      typeof candidate.sourceKind !== 'string' ||
+      !candidate.sourceKind.startsWith('glavisted_') ||
+      typeof candidate.corpus !== 'string' ||
+      !ALLOWED_CORPORA.has(candidate.corpus)
+    ) {
+      return NextResponse.json(
+        { error: 'document_outside_glavisted_ingestion_scope' },
+        { status: 400 },
+      );
+    }
+
+    try {
+      const normalized = normalizeFootballDocument(candidate);
+      const result = await indexFootballDocumentVectors(normalized);
+
+      if (!result.indexed) {
+        return NextResponse.json(
+          {
+            error: 'vector_indexing_failed',
+            failedDocumentId: normalized.documentId,
+            reason: result.reason,
+            completed: results,
+          },
+          { status: 503 },
+        );
+      }
+
+      results.push({
+        documentId: normalized.documentId,
+        corpus: normalized.corpus,
+        chunks: result.chunks,
+        reason: result.reason,
+      });
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof FootballDocumentValidationError
+              ? 'document_validation_failed'
+              : 'vector_indexing_error',
+          message:
+            error instanceof Error ? error.message.slice(0, 500) : 'unknown',
+          completed: results,
+        },
+        { status: 400 },
+      );
+    }
+  }
+
+  return NextResponse.json(
+    { indexedDocuments: results.length, results },
+    {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    },
+  );
+}

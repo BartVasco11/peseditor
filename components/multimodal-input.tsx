@@ -150,29 +150,89 @@ function PureMultimodalInput({
   ]);
 
   const uploadFile = async (file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
     try {
-      const response = await fetch('/api/files/upload', {
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      const maxClientUploadBytes = 1024 * 1024 * 1024;
+
+      if (!allowedTypes.includes(file.type)) {
+        throw new Error('Only JPEG, PNG, and WebP images are supported.');
+      }
+      if (file.size <= 0 || file.size > maxClientUploadBytes) {
+        throw new Error('Image size must be between 1 byte and 1 GB.');
+      }
+
+      const digest = await crypto.subtle.digest(
+        'SHA-256',
+        await file.arrayBuffer(),
+      );
+      const sha256 = Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('');
+
+      const metadata = {
+        filename: file.name,
+        contentType: file.type,
+        sizeBytes: file.size,
+        sha256,
+      };
+
+      const authorizationResponse = await fetch('/api/files/upload', {
         method: 'POST',
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(metadata),
       });
+      const authorization = await authorizationResponse.json();
 
-      if (response.ok) {
-        const data = await response.json();
-        const { url, pathname, contentType } = data;
+      if (!authorizationResponse.ok) {
+        throw new Error(authorization.error ?? 'Unable to authorize upload.');
+      }
 
+      if (authorization.alreadyExists) {
         return {
-          url,
-          name: pathname,
-          contentType: contentType,
+          url: authorization.url,
+          name: authorization.pathname,
+          contentType: authorization.contentType,
         };
       }
-      const { error } = await response.json();
-      toast.error(error);
+
+      const uploadResponse = await fetch(authorization.uploadUrl, {
+        method: 'PUT',
+        headers: authorization.requiredHeaders,
+        body: file,
+        cache: 'no-store',
+      });
+
+      if (!uploadResponse.ok) {
+        throw new Error(
+          `Backblaze upload failed with HTTP ${uploadResponse.status}.`,
+        );
+      }
+
+      const completionResponse = await fetch('/api/files/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...metadata,
+          objectKey: authorization.objectKey,
+        }),
+      });
+      const completion = await completionResponse.json();
+
+      if (!completionResponse.ok) {
+        throw new Error(completion.error ?? 'Unable to verify uploaded image.');
+      }
+
+      return {
+        url: completion.url,
+        name: completion.pathname,
+        contentType: completion.contentType,
+      };
     } catch (error) {
-      toast.error('Failed to upload file, please try again!');
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : 'Failed to upload file, please try again!',
+      );
     }
   };
 

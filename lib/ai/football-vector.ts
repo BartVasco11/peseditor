@@ -5,13 +5,16 @@ import { createHash } from 'node:crypto';
 import type { NormalizedFootballDocument } from '../ingestion/football-document';
 
 const EMBEDDING_MODEL = 'jina-embeddings-v3';
+const COHERE_EMBEDDING_MODEL = 'embed-multilingual-v3.0';
 const EMBEDDING_DIMENSIONS = 1024;
+const QDRANT_COHERE_COLLECTION = 'football_knowledge_cohere_v1';
 const EMBEDDING_BATCH_SIZE = 16;
 const CHUNK_SIZE = 1500;
 const CHUNK_OVERLAP = 180;
 const QDRANT_COLLECTION = 'football_knowledge_v1';
 const QDRANT_GAME_KNOWLEDGE_COLLECTION = 'pes_game_knowledge';
 const PINECONE_NAMESPACE = 'game-knowledge';
+const WEAVIATE_CLASS = 'FootballKnowledgeIndex';
 
 type EmbeddingTask = 'retrieval.passage' | 'retrieval.query';
 
@@ -26,15 +29,18 @@ export type FootballVectorMatch = {
   source_tiers: string[] | null;
   capture_completeness: string | null;
   score: number;
-  source: 'qdrant' | 'pinecone' | 'qdrant_lexical';
+  source: 'qdrant' | 'qdrant_cohere' | 'pinecone' | 'qdrant_lexical' | 'weaviate';
 };
 
 type VectorConfig = {
   jinaKey: string;
+  cohereKey: string;
   qdrantUrl?: string;
   qdrantKey?: string;
   pineconeHost?: string;
   pineconeKey?: string;
+  weaviateUrl?: string;
+  weaviateKey?: string;
 };
 
 function normalizeBaseUrl(value?: string) {
@@ -46,21 +52,28 @@ function normalizeBaseUrl(value?: string) {
 function getConfig(): VectorConfig {
   return {
     jinaKey: process.env.JINA_API_KEY ?? '',
+    cohereKey: process.env.COHERE_API_KEY ?? '',
     qdrantUrl: normalizeBaseUrl(process.env.QDRANT_URL),
     qdrantKey: process.env.QDRANT_API_KEY,
     pineconeHost: normalizeBaseUrl(process.env.PINECONE_PES_DT04_HOST),
     pineconeKey: process.env.PINECONE_API_KEY,
+    weaviateUrl: normalizeBaseUrl(process.env.WEAVIATE_URL),
+    weaviateKey: process.env.WEAVIATE_API_KEY,
   };
 }
 
 export function getFootballVectorReadiness() {
   const config = getConfig();
   return {
-    embeddings: Boolean(config.jinaKey),
-    qdrant: Boolean(config.jinaKey && config.qdrantUrl && config.qdrantKey),
+    embeddings: Boolean(config.jinaKey || config.cohereKey),
+    qdrant: Boolean((config.jinaKey || config.cohereKey) && config.qdrantUrl && config.qdrantKey),
     pinecone: Boolean(
       config.jinaKey && config.pineconeHost && config.pineconeKey,
     ),
+    weaviate: Boolean(
+      config.jinaKey && config.weaviateUrl && config.weaviateKey,
+    ),
+    weaviateSearch: false,
   };
 }
 
@@ -116,6 +129,54 @@ async function embed(
   return vectors;
 }
 
+async function embedCohere(
+  texts: string[],
+  task: EmbeddingTask,
+): Promise<number[][]> {
+  const { cohereKey } = getConfig();
+  if (!cohereKey) throw new Error('COHERE_API_KEY is not configured.');
+
+  const result = await requestJson<{
+    embeddings?: { float?: number[][] };
+  }>('https://api.cohere.com/v2/embed', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + cohereKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: COHERE_EMBEDDING_MODEL,
+      texts,
+      input_type: task === 'retrieval.passage' ? 'search_document' : 'search_query',
+      embedding_types: ['float'],
+    }),
+  });
+
+  const vectors = result.embeddings?.float ?? [];
+  if (
+    vectors.length !== texts.length ||
+    vectors.some((vector) => vector.length !== EMBEDDING_DIMENSIONS)
+  ) {
+    throw new Error('Cohere returned an unexpected embedding count or dimension.');
+  }
+  return vectors;
+}
+
+async function requestNoContent(url: string, init: RequestInit) {
+  const response = await fetch(url, {
+    ...init,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(30_000),
+  });
+
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 500);
+    throw new Error(
+      'Vector provider request failed (' + response.status + '): ' + detail,
+    );
+  }
+}
+
 export function chunkFootballText(content: string): string[] {
   const normalized = content
     .normalize('NFC')
@@ -155,37 +216,201 @@ function stableUuid(value: string) {
   return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20)}`;
 }
 
-export async function indexFootballDocumentVectors(document: {
-  documentId: string;
-  contentHash: string;
-  sourceUrl: string;
-  title: string;
-  content: string;
-  language: string;
-  corpus: 'football_general' | 'football_knowledge' | 'football_games';
-  sourceKind: string;
-  sourceProvider: string;
-  collectedAt: string;
-  historicalReferenceDate: string | null;
-  referencePeriodStart: string | null;
-  referencePeriodEnd: string | null;
-  curation?: NormalizedFootballDocument['curation'];
-}) {
-  const config = getConfig();
-  const targetReady =
-    document.corpus === 'football_games'
-      ? Boolean(
-          config.pineconeHost &&
-            config.pineconeKey &&
-            config.qdrantUrl &&
-            config.qdrantKey,
-        )
-      : Boolean(config.qdrantUrl && config.qdrantKey);
+async function upsertWeaviateChunk(
+  config: VectorConfig,
+  input: {
+    id: string;
+    content: string;
+    chunkIndex: number;
+    vector: number[];
+  },
+  document: NormalizedFootballDocument,
+) {
+  if (!config.weaviateUrl || !config.weaviateKey) {
+    throw new Error('WEAVIATE_URL and WEAVIATE_API_KEY are required.');
+  }
 
-  if (!config.jinaKey || !targetReady) {
+  const curation = document.curation;
+  const properties: Record<string, unknown> = {
+    recordType: 'source_chunk',
+    recordId: 'source:' + document.documentId + ':' + input.chunkIndex,
+    documentId: document.documentId,
+    chunkId: input.id,
+    chunkIndex: input.chunkIndex,
+    sourceUrl: document.sourceUrl,
+    sourceTitle: document.title,
+    corpus: document.corpus,
+    sourceKind: document.sourceKind,
+    language: document.language,
+    chunkText: input.content,
+    contentHash: document.contentHash,
+    sourceTiers: curation?.sourceTiers ?? [],
+    reviewStatus: curation?.reviewStatus ?? 'pending_review',
+    captureCompleteness: curation?.captureCompleteness ?? '',
+    curatorialUse: curation?.curatorialUse ?? '',
+    sourceDocument: curation?.sourceDocument ?? '',
+    sourceParagraphs: curation?.sourceParagraphs ?? [],
+    collectedAt: document.collectedAt,
+    verificationStatus: document.verificationStatus,
+    reliability: document.reliability,
+    sourceProvider: document.sourceProvider,
+    captureMethod: curation?.captureMethod ?? '',
+    suggestedRoute: curation?.suggestedRoute ?? '',
+    reviewFlags: curation?.reviewFlags ?? [],
+    relatedSources: document.relatedSources ?? [],
+  };
+
+  if (document.historicalReferenceDate) {
+    properties.historicalReferenceDate = document.historicalReferenceDate;
+  }
+  if (document.referencePeriodStart) {
+    properties.referencePeriodStart = document.referencePeriodStart;
+  }
+  if (document.referencePeriodEnd) {
+    properties.referencePeriodEnd = document.referencePeriodEnd;
+  }
+
+  const body = JSON.stringify({
+    class: WEAVIATE_CLASS,
+    id: input.id,
+    properties,
+    vector: input.vector,
+  });
+  const headers = {
+    Authorization: 'Bearer ' + config.weaviateKey,
+    'Content-Type': 'application/json',
+  };
+  const objectUrl =
+    config.weaviateUrl +
+    '/v1/objects/' +
+    WEAVIATE_CLASS +
+    '/' +
+    input.id;
+
+  try {
+    await requestNoContent(objectUrl, {
+      method: 'PUT',
+      headers,
+      body,
+    });
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('(404)')) {
+      throw error;
+    }
+    await requestNoContent(config.weaviateUrl + '/v1/objects', {
+      method: 'POST',
+      headers,
+      body,
+    });
+  }
+}
+
+async function indexWeaviateChunks(
+  document: NormalizedFootballDocument,
+  records: Array<{
+    id: string;
+    content: string;
+    chunkIndex: number;
+    vector: number[];
+  }>,
+  config: VectorConfig,
+) {
+  let nextIndex = 0;
+  const workerCount = Math.min(8, records.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < records.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      await upsertWeaviateChunk(config, records[index], document);
+    }
+  });
+  await Promise.all(workers);
+}
+
+async function indexWeaviateSourceDocument(
+  document: NormalizedFootballDocument,
+  chunks: string[],
+  config: VectorConfig,
+) {
+  if (
+    !config.weaviateUrl ||
+    !config.weaviateKey ||
+    !config.jinaKey ||
+    document.corpus === 'football_players' ||
+    document.corpus === 'football_staff' ||
+    document.corpus === 'football_games'
+  ) {
+    return false;
+  }
+
+  const vectors = await embed(chunks, 'retrieval.passage');
+  const records = chunks.map((content, chunkIndex) => ({
+    id: stableUuid(document.documentId + ':' + chunkIndex),
+    content,
+    chunkIndex,
+    vector: vectors[chunkIndex],
+  }));
+  await indexWeaviateChunks(document, records, config);
+  return true;
+}
+
+export async function indexFootballDocumentVectors(
+  document: NormalizedFootballDocument,
+) {
+  const config = getConfig();
+  const weaviateCorpus =
+    !config.cohereKey &&
+    (document.corpus === 'football_players' ||
+      document.corpus === 'football_staff');
+
+  if (!config.jinaKey && !config.cohereKey) {
     return {
       indexed: false,
-      reason: 'vector_provider_not_configured' as const,
+      reason: 'embedding_provider_not_configured' as const,
+      chunks: 0,
+    };
+  }
+
+  if (weaviateCorpus && !config.jinaKey) {
+    return {
+      indexed: false,
+      reason: 'weaviate_embedding_provider_requires_jina' as const,
+      chunks: 0,
+    };
+  }
+
+  if (weaviateCorpus && !(config.weaviateUrl && config.weaviateKey)) {
+    return {
+      indexed: false,
+      reason: 'weaviate_not_configured' as const,
+      chunks: 0,
+    };
+  }
+
+  if (
+    document.corpus === 'football_games' &&
+    !(
+      config.pineconeHost &&
+      config.pineconeKey &&
+      config.qdrantUrl &&
+      config.qdrantKey
+    )
+  ) {
+    return {
+      indexed: false,
+      reason: 'game_vector_providers_not_configured' as const,
+      chunks: 0,
+    };
+  }
+
+  if (
+    !weaviateCorpus &&
+    document.corpus !== 'football_games' &&
+    !(config.qdrantUrl && config.qdrantKey)
+  ) {
+    return {
+      indexed: false,
+      reason: 'qdrant_not_configured' as const,
       chunks: 0,
     };
   }
@@ -195,6 +420,137 @@ export async function indexFootballDocumentVectors(document: {
     return {
       indexed: false,
       reason: 'empty_after_chunking' as const,
+      chunks: 0,
+    };
+  }
+
+  if (config.cohereKey && !weaviateCorpus && document.corpus !== 'football_games') {
+    if (!(config.qdrantUrl && config.qdrantKey)) {
+      return {
+        indexed: false,
+        reason: 'qdrant_not_configured' as const,
+        chunks: 0,
+      };
+    }
+
+    const vectors: number[][] = [];
+    for (let start = 0; start < chunks.length; start += EMBEDDING_BATCH_SIZE) {
+      vectors.push(
+        ...(await embedCohere(
+          chunks.slice(start, start + EMBEDDING_BATCH_SIZE),
+          'retrieval.passage',
+        )),
+      );
+    }
+
+    const records = chunks.map((content, chunkIndex) => ({
+      id: stableUuid(document.documentId + ':' + chunkIndex),
+      content,
+      chunkIndex,
+      vector: vectors[chunkIndex],
+    }));
+
+    await requestJson(
+      config.qdrantUrl + '/collections/' + QDRANT_COHERE_COLLECTION + '/points?wait=true',
+      {
+        method: 'PUT',
+        headers: {
+          'api-key': config.qdrantKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          points: records.map((record) => ({
+            id: record.id,
+            vector: record.vector,
+            payload: {
+              text: record.content,
+              content: record.content,
+              title: document.title,
+              title_path: [document.title],
+              source_url: document.sourceUrl,
+              source_provider: document.sourceProvider,
+              source_kind: document.sourceKind,
+              language: document.language,
+              corpus: document.corpus,
+              content_hash: document.contentHash,
+              chunk_index: record.chunkIndex,
+              embedding_model: COHERE_EMBEDDING_MODEL,
+              embedding_dimensions: EMBEDDING_DIMENSIONS,
+              collected_at: document.collectedAt,
+              historical_reference_date: document.historicalReferenceDate,
+              reference_period_start: document.referencePeriodStart,
+              reference_period_end: document.referencePeriodEnd,
+              verification_status: document.verificationStatus,
+              reliability: document.reliability,
+              curation: document.curation ?? null,
+              curation_status: document.curation?.reviewStatus ?? null,
+              source_tiers: document.curation?.sourceTiers ?? [],
+              capture_completeness:
+                document.curation?.captureCompleteness ?? null,
+            },
+          })),
+        }),
+      },
+    );
+
+    if (document.corpus === 'football_language') {
+      await requestJson(
+        config.qdrantUrl + '/collections/pes_language_lexical_v1/points?wait=true',
+        {
+          method: 'PUT',
+          headers: {
+            'api-key': config.qdrantKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            points: records.map((record) => ({
+              id: record.id,
+              vector: record.vector,
+              payload: {
+                text: record.content,
+                content: record.content,
+                title: document.title,
+                title_path: [document.title],
+                source_url: document.sourceUrl,
+                source_provider: document.sourceProvider,
+                source_kind: document.sourceKind,
+                language: document.language,
+                corpus: document.corpus,
+                content_hash: document.contentHash,
+                chunk_index: record.chunkIndex,
+                embedding_model: COHERE_EMBEDDING_MODEL,
+                embedding_dimensions: EMBEDDING_DIMENSIONS,
+                collected_at: document.collectedAt,
+                historical_reference_date: document.historicalReferenceDate,
+                reference_period_start: document.referencePeriodStart,
+                reference_period_end: document.referencePeriodEnd,
+                verification_status: document.verificationStatus,
+                reliability: document.reliability,
+                curation: document.curation ?? null,
+                curation_status: document.curation?.reviewStatus ?? null,
+                source_tiers: document.curation?.sourceTiers ?? [],
+                capture_completeness:
+                  document.curation?.captureCompleteness ?? null,
+              },
+            })),
+          }),
+        },
+      );
+    }
+
+    await indexWeaviateSourceDocument(document, chunks, config);
+
+    return {
+      indexed: true,
+      reason: 'qdrant_cohere_indexed' as const,
+      chunks: chunks.length,
+    };
+  }
+
+  if (document.corpus === 'football_games' && !config.jinaKey) {
+    return {
+      indexed: false,
+      reason: 'game_embedding_provider_requires_jina' as const,
       chunks: 0,
     };
   }
@@ -218,6 +574,15 @@ export async function indexFootballDocumentVectors(document: {
     chunkIndex,
     vector: vectors[chunkIndex],
   }));
+
+  if (weaviateCorpus) {
+    await indexWeaviateChunks(document, records, config);
+    return {
+      indexed: true,
+      reason: 'weaviate_indexed_search_pending' as const,
+      chunks: chunks.length,
+    };
+  }
 
   if (document.corpus !== 'football_games') {
     await requestJson(
@@ -250,8 +615,8 @@ export async function indexFootballDocumentVectors(document: {
               historical_reference_date: document.historicalReferenceDate,
               reference_period_start: document.referencePeriodStart,
               reference_period_end: document.referencePeriodEnd,
-              verification_status: 'unverified_source_content',
-              reliability: 'low',
+              verification_status: document.verificationStatus,
+              reliability: document.reliability,
               curation: document.curation ?? null,
               curation_status: document.curation?.reviewStatus ?? null,
               source_tiers: document.curation?.sourceTiers ?? [],
@@ -262,6 +627,51 @@ export async function indexFootballDocumentVectors(document: {
         }),
       },
     );
+
+    if (document.corpus === 'football_language') {
+      await requestJson(
+        `${config.qdrantUrl}/collections/pes_language_lexical_v1/points?wait=true`,
+        {
+          method: 'PUT',
+          headers: {
+            'api-key': config.qdrantKey as string,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            points: records.map((record) => ({
+              id: record.id,
+              vector: record.vector,
+              payload: {
+                text: record.content,
+                content: record.content,
+                title: document.title,
+                title_path: [document.title],
+                source_url: document.sourceUrl,
+                source_provider: document.sourceProvider,
+                source_kind: document.sourceKind,
+                language: document.language,
+                corpus: document.corpus,
+                content_hash: document.contentHash,
+                chunk_index: record.chunkIndex,
+                embedding_model: EMBEDDING_MODEL,
+                embedding_dimensions: EMBEDDING_DIMENSIONS,
+                collected_at: document.collectedAt,
+                historical_reference_date: document.historicalReferenceDate,
+                reference_period_start: document.referencePeriodStart,
+                reference_period_end: document.referencePeriodEnd,
+                verification_status: document.verificationStatus,
+                reliability: document.reliability,
+                curation: document.curation ?? null,
+                curation_status: document.curation?.reviewStatus ?? null,
+                source_tiers: document.curation?.sourceTiers ?? [],
+                capture_completeness:
+                  document.curation?.captureCompleteness ?? null,
+              },
+            })),
+          }),
+        },
+      );
+    }
   } else {
     await requestJson(`${config.pineconeHost}/vectors/upsert`, {
       method: 'POST',
@@ -289,8 +699,8 @@ export async function indexFootballDocumentVectors(document: {
             embedding_model: EMBEDDING_MODEL,
             embedding_dimensions: EMBEDDING_DIMENSIONS,
             collected_at: document.collectedAt,
-            verification_status: 'unverified_source_content',
-            reliability: 'low',
+            verification_status: document.verificationStatus,
+            reliability: document.reliability,
             curation_json: JSON.stringify(document.curation ?? null),
             curation_review_status:
               document.curation?.reviewStatus ?? 'not_provided',
@@ -342,8 +752,8 @@ export async function indexFootballDocumentVectors(document: {
               embedding_model: EMBEDDING_MODEL,
               embedding_dimensions: EMBEDDING_DIMENSIONS,
               collected_at: document.collectedAt,
-              verification_status: 'unverified_source_content',
-              reliability: 'low',
+              verification_status: document.verificationStatus,
+              reliability: document.reliability,
               curation: document.curation ?? null,
               curation_status: document.curation?.reviewStatus ?? null,
               source_tiers: document.curation?.sourceTiers ?? [],
@@ -355,6 +765,8 @@ export async function indexFootballDocumentVectors(document: {
       },
     );
   }
+
+  await indexWeaviateSourceDocument(document, chunks, config);
 
   return { indexed: true, reason: null, chunks: chunks.length };
 }
@@ -408,6 +820,7 @@ export async function searchFootballLexical(
     'pes_language_lexical_v1',
     'football_knowledge_v1',
     QDRANT_GAME_KNOWLEDGE_COLLECTION,
+    QDRANT_COHERE_COLLECTION,
   ] as const;
   const tasks = tokens.flatMap((token) =>
     collections.map((collection) =>
@@ -527,15 +940,104 @@ export async function searchFootballLexical(
     .slice(0, safeLimit);
 }
 
+async function searchCohereVectorCollection(
+  query: string,
+  limit: number,
+  config: VectorConfig,
+): Promise<FootballVectorMatch[]> {
+  if (!(config.cohereKey && config.qdrantUrl && config.qdrantKey)) return [];
+  const [queryVector] = await embedCohere([query], 'retrieval.query');
+  const result = await requestJson<{
+    result?: {
+      points?: Array<{
+        id: string;
+        score: number;
+        payload?: Record<string, unknown>;
+      }>;
+    };
+  }>(config.qdrantUrl + '/collections/' + QDRANT_COHERE_COLLECTION + '/points/query', {
+    method: 'POST',
+    headers: {
+      'api-key': config.qdrantKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      query: queryVector,
+      limit,
+      filter: {
+        must: [
+          {
+            key: 'curation_status',
+            match: { value: 'approved_for_ingestion' },
+          },
+        ],
+      },
+      with_payload: true,
+    }),
+  });
+
+  return (result.result?.points ?? []).map((point) => ({
+    chunk_id: point.id,
+    chunk_index: Number(point.payload?.chunk_index ?? 0),
+    content: String(point.payload?.text ?? point.payload?.content ?? ''),
+    language:
+      typeof point.payload?.language === 'string'
+        ? point.payload.language
+        : null,
+    title_path: Array.isArray(point.payload?.title_path)
+      ? point.payload.title_path.map(String)
+      : typeof point.payload?.title === 'string'
+        ? [point.payload.title]
+        : null,
+    source_url:
+      typeof point.payload?.source_url === 'string'
+        ? point.payload.source_url
+        : null,
+    curation_status:
+      typeof point.payload?.curation_status === 'string'
+        ? point.payload.curation_status
+        : null,
+    source_tiers: Array.isArray(point.payload?.source_tiers)
+      ? point.payload.source_tiers.map(String)
+      : null,
+    capture_completeness:
+      typeof point.payload?.capture_completeness === 'string'
+        ? point.payload.capture_completeness
+        : null,
+    score: Number(point.score),
+    source: 'qdrant_cohere' as const,
+  }));
+}
+
 export async function searchFootballVectors(
   query: string,
   limit = 5,
 ): Promise<FootballVectorMatch[]> {
   const config = getConfig();
-  if (!config.jinaKey) return [];
-
-  const [queryVector] = await embed([query], 'retrieval.query');
   const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
+  let cohereMatches: FootballVectorMatch[] = [];
+  try {
+    cohereMatches = await searchCohereVectorCollection(query, safeLimit, config);
+  } catch (error) {
+    console.error(
+      'Cohere vector retrieval failed.',
+      error instanceof Error ? error.message : 'Unknown Cohere error.',
+    );
+  }
+
+  if (!config.jinaKey) return cohereMatches;
+
+  let queryVector: number[];
+  try {
+    [queryVector] = await embed([query], 'retrieval.query');
+  } catch (error) {
+    console.error(
+      'Jina vector retrieval failed.',
+      error instanceof Error ? error.message : 'Unknown Jina error.',
+    );
+    return cohereMatches;
+  }
+
   const tasks: Promise<FootballVectorMatch[]>[] = [];
 
   if (config.qdrantUrl && config.qdrantKey) {
@@ -689,10 +1191,14 @@ export async function searchFootballVectors(
       );
     }
   }
-  return settled
+  const jinaMatches = settled
     .filter(
       (result): result is PromiseFulfilledResult<FootballVectorMatch[]> =>
         result.status === 'fulfilled',
     )
     .flatMap((result) => result.value);
+
+  return [...jinaMatches, ...cohereMatches]
+    .sort((left, right) => right.score - left.score)
+    .slice(0, safeLimit);
 }
