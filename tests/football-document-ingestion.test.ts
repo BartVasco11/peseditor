@@ -26,6 +26,10 @@ test('normalizes provenance and creates a deterministic content hash', () => {
 
   assert.equal(first.documentId, second.documentId);
   assert.equal(first.contentHash.length, 64);
+  assert.equal(
+    first.contentHash,
+    '8a2e2c4a4b40a6c292b53a018e10463ca1a103e06903ee0cf271584e631241a3',
+  );
   assert.equal(first.language, 'pt-br');
   assert.equal(
     first.sourceUrl,
@@ -137,5 +141,64 @@ test('blocks canonical player roster exports from the document pipeline', () => 
         content: `Player export header\n${rosterRow}\nEnd of export`,
       }),
     /Canonical player attribute rows/,
+  );
+});
+
+test('validates structured player and staff entity records against their corpora', () => {
+  const player = normalizeFootballDocument({
+    ...validInput,
+    corpus: 'football_players',
+    entityRecord: {
+      entityType: 'player',
+      displayName: 'Historical Player',
+      sourcePlayerId: 'pes2013-player-001',
+      sourceGame: 'PES 2013 PC',
+      versionLabel: 'PES 2013',
+      nationality: 'Brazil',
+      positions: ['SS', 'AMF'],
+      attributes: { Attack: 86, Defence: 42 },
+      cards: { P01: true, S01: true },
+    },
+  });
+
+  assert.equal(player.entityRecord?.entityType, 'player');
+  assert.equal(player.entityRecord?.displayName, 'Historical Player');
+  assert.notEqual(
+    player.contentHash,
+    normalizeFootballDocument(validInput).contentHash,
+  );
+
+  const staff = normalizeFootballDocument({
+    ...validInput,
+    corpus: 'football_staff',
+    entityRecord: {
+      entityType: 'staff',
+      displayName: 'Historical Coach',
+      sourceRole: 'Manager',
+      sourceTeam: 'Example FC',
+      versionLabel: 'Season 1972',
+      attributes: { tacticalKnowledge: 92 },
+    },
+  });
+
+  assert.equal(staff.entityRecord?.entityType, 'staff');
+  assert.throws(
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        corpus: 'football_general',
+        entityRecord: {
+          entityType: 'player',
+          displayName: 'Wrong Corpus Player',
+          sourcePlayerId: 'wrong-001',
+          sourceGame: 'PES 2013 PC',
+          versionLabel: 'PES 2013',
+        },
+      }),
+    (error: unknown) =>
+      error instanceof FootballDocumentValidationError &&
+      error.issues?.some((issue) =>
+        issue.message.includes('football_players corpus'),
+      ),
   );
 });

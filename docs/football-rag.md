@@ -1,6 +1,6 @@
 # Football RAG search (hybrid)
 
-The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Neon PostgreSQL with semantic retrieval from Qdrant and Pinecone.
+The authenticated endpoint `GET /api/football-rag/search` is designed to combine lexical retrieval from Neon PostgreSQL with semantic retrieval from Qdrant and Pinecone. If `NEON_DATABASE_URL` is unavailable, it continues with the configured vector destinations.
 
 ## Request
 
@@ -33,7 +33,7 @@ Local source paths and credentials are not returned.
 
 ## Runtime variables
 
-- `NEON_DATABASE_URL`: read-only Neon connection for `football_rag` lexical search.
+- `NEON_DATABASE_URL` (optional): read-only Neon connection for `football_rag` lexical search. It is not configured in the current Preview branch; the Neon project/branch inspection returned HTTP 402 for account quota, so current verified retrieval is vector-only until that capacity/connection is restored.
 - `JINA_API_KEY`: Jina embeddings.
 - `QDRANT_URL` and `QDRANT_API_KEY`: Qdrant semantic retrieval.
 - `PINECONE_PES_DT04_HOST` and `PINECONE_API_KEY`: Pinecone semantic retrieval.

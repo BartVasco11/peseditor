@@ -10,6 +10,7 @@ This feature stores source documents used to research football history, football
 - Request limit: 300 KB.
 - Runtime: Node.js.
 - Document store: MongoDB `PES.football_document_ingestion`.
+- Ingestion provenance and job audit: Prisma Postgres `pes_ingestion.ingestion_source` and `pes_ingestion.ingestion_job`.
 - Embedding model: Jina `jina-embeddings-v3`, 1024 dimensions.
 
 The feature flag and runtime variables must remain scoped to the isolated `feat/football-document-ingestion` Vercel Preview branch. Production is not enabled.
@@ -37,6 +38,26 @@ The legacy `PES.football_documents` collection is not read, modified, migrated, 
 
 Allowed providers: `firecrawl`, `jina`, `tavily`, `scrapingbee`, `manual`.
 
+For a structured player source, add an `entityRecord` and set `corpus` to `football_players`:
+
+```json
+{
+  "entityRecord": {
+    "entityType": "player",
+    "displayName": "Historical Player",
+    "sourcePlayerId": "source-specific-player-id",
+    "sourceGame": "PES 2013 PC",
+    "versionLabel": "PES 2013",
+    "nationality": "Brazil",
+    "positions": ["SS", "AMF"],
+    "attributes": { "Attack": 86, "DribbleAccuracy": 90 },
+    "cards": { "P01": true, "S01": true }
+  }
+}
+```
+
+For staff, use `entityType: "staff"` and `corpus: "football_staff"`, with `sourceRole`, `sourceTeam`, and optional version metadata. The entity record is optional; free-text biographies are never guessed into structured version rows.
+
 Allowed corpora:
 
 - `football_general`: broad football concepts and historical context.
@@ -57,7 +78,7 @@ These corpus labels are routing metadata for document organization; they do not 
 - URL credentials, local/private/loopback destinations, and unsupported protocols are rejected.
 - URL fragments are removed.
 - Content is normalized to Unicode NFC and LF line endings.
-- SHA-256 identity includes normalized source URL, corpus, lowercase language, and normalized content.
+- SHA-256 identity includes normalized source URL, corpus, lowercase language, and normalized content. When a structured `entityRecord` is supplied, its normalized fields are also included; documents without one retain the existing hash format.
 - Historical reference dates and period bounds are retained.
 - All documents submitted through this endpoint start at reliability `low` and status `unverified_source_content`; ingestion does not imply verification.
 - Known canonical player roster exports and wide player-attribute rows are blocked from this document pipeline. Canonical player records must use the dedicated canonical workflow.
@@ -73,6 +94,17 @@ Required indexes:
 - `contentHash_unique`: `{ contentHash: 1 }`, unique.
 - `corpus_verification_collected`: `{ corpus: 1, verificationStatus: 1, collectedAt: -1 }`.
 - `sourceUrl_collected`: `{ sourceUrl: 1, collectedAt: -1 }`.
+
+## Prisma Postgres audit
+
+After MongoDB persistence and the vector-index attempt, the endpoint records a deterministic source/job pair in `pes_ingestion.ingestion_source` and `pes_ingestion.ingestion_job`.
+
+- `source_id` and `job_id` are deterministic from the document content hash.
+- The audit stores source URL, source kind, corpus, language, date metadata, Mongo persistence status, and vector-index status.
+- Writes use `ON CONFLICT DO NOTHING` and are idempotent.
+- A structured `entityRecord` is accepted only with `football_players` or `football_staff`. It creates a source-scoped `person_entity` plus the corresponding `player_version` or `staff_version`, with canonical IDs left null and player matching status left pending.
+- If a player/staff document has no structured `entityRecord`, the document and audit are still stored, but the response reports `entityReason=structured_entity_record_missing`; no version row is guessed from free text.
+- Audit failure does not roll back a successful MongoDB document write. The API response reports `prismaAudit.recorded=false` and a non-sensitive reason.
 
 ## Vector indexing
 
@@ -96,6 +128,7 @@ Required Preview variables:
 - `QDRANT_API_KEY`
 - `PINECONE_API_KEY`
 - `PINECONE_PES_DT04_HOST`
+- `PES_PRISMA_DATABASE_URL`
 
 These variables must be restricted to the feature branch Preview environment.
 
@@ -103,7 +136,7 @@ These variables must be restricted to the feature branch Preview environment.
 
 - HTTP 201: new document persisted.
 - HTTP 200: content hash already existed.
-- Both successful responses include `vectorIndex`, with `indexed`, `chunks`, and `reason`.
+- Both successful responses include `vectorIndex`, with `indexed`, `chunks`, and `reason`, plus `prismaAudit`, with `recorded`, `reason`, `entityPersisted`, and `entityReason`.
 - HTTP 400/401/413: invalid payload, unauthenticated/unauthorized caller, or oversized body.
 - HTTP 503: feature disabled or MongoDB/index/persistence unavailable.
 
@@ -112,9 +145,9 @@ No crawler execution or automatic external fetch is triggered by this endpoint.
 ## Local validation
 
 ```bash
-pnpm exec biome check app/api/football-ingestion/route.ts lib/ingestion/mongodb.ts lib/ingestion/football-document-store.ts lib/ai/football-vector.ts
-pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts
-pnpm exec tsc --noEmit
+pnpm exec biome check app/api/football-ingestion/route.ts lib/ingestion/mongodb.ts lib/ingestion/football-document.ts lib/ingestion/football-document-store.ts lib/ingestion/prisma-postgres-audit.ts lib/ai/football-vector.ts lib/ai/football-rag.ts
+pnpm exec tsx --test tests/football-document-ingestion.test.ts tests/football-document-store.test.ts lib/ai/pollinations-image-model.unit.test.ts
+pnpm exec tsc --noEmit --incremental false --pretty false
 ```
 
 Unit tests use an in-memory fake collection; they do not connect to Atlas or write real documents.

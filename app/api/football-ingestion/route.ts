@@ -6,6 +6,7 @@ import {
 } from '@/lib/ingestion/football-document';
 import { indexFootballDocumentVectors } from '@/lib/ai/football-vector';
 import { persistFootballDocument } from '@/lib/ingestion/mongodb';
+import { recordFootballDocumentIngestionAudit } from '@/lib/ingestion/prisma-postgres-audit';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -115,6 +116,43 @@ export async function POST(request: Request) {
       };
     }
 
+    let prismaAudit: {
+      recorded: boolean;
+      reason: string | null;
+      sourceId?: string;
+      jobId?: string;
+      entityPersisted: boolean;
+      entityReason: string | null;
+    } = {
+      recorded: false,
+      reason: 'audit_not_attempted',
+      entityPersisted: false,
+      entityReason: 'audit_not_attempted',
+    };
+
+    try {
+      prismaAudit = await recordFootballDocumentIngestionAudit({
+        document,
+        documentId: result.documentId,
+        inserted: result.inserted,
+        duplicate: result.duplicate,
+        vectorIndex,
+      });
+    } catch (auditError) {
+      console.error(
+        'Football document Prisma Postgres audit failed.',
+        auditError instanceof Error
+          ? auditError.message
+          : 'Unknown Prisma Postgres audit error.',
+      );
+      prismaAudit = {
+        recorded: false,
+        reason: 'prisma_postgres_error',
+        entityPersisted: false,
+        entityReason: 'prisma_postgres_error',
+      };
+    }
+
     return NextResponse.json(
       {
         status: result.inserted ? 'persisted' : 'duplicate',
@@ -124,6 +162,7 @@ export async function POST(request: Request) {
         documentId: result.documentId,
         contentHash: result.contentHash,
         vectorIndex,
+        prismaAudit,
       },
       { status: result.inserted ? 201 : 200 },
     );

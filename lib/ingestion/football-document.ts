@@ -21,20 +21,89 @@ const corpora = [
   'football_competitions',
 ] as const;
 
-const FootballDocumentInputSchema = z.object({
-  sourceUrl: z.string().url().max(2048),
-  sourceProvider: z.enum(sourceProviders),
-  title: z.string().trim().min(1).max(500),
-  content: z.string().trim().min(1).max(250_000),
-  language: z.string().trim().min(2).max(16),
-  corpus: z.enum(corpora),
-  sourceKind: z.string().trim().min(1).max(80),
-  collectedAt: z.string().datetime({ offset: true }),
-  historicalReferenceDate: z.string().date().optional(),
-  referencePeriodStart: z.string().date().optional(),
-  referencePeriodEnd: z.string().date().optional(),
-  relatedSources: z.array(z.string().url().max(2048)).max(20).default([]),
+const entityRecordBaseSchema = z.object({
+  displayName: z.string().trim().min(1).max(200),
+  nationality: z.string().trim().max(80).optional(),
+  rawRecord: z.record(z.string(), z.unknown()).default({}),
 });
+
+const playerEntityRecordSchema = entityRecordBaseSchema.extend({
+  entityType: z.literal('player'),
+  sourcePlayerId: z.string().trim().min(1).max(128),
+  sourceGame: z.string().trim().min(1).max(128),
+  versionLabel: z.string().trim().min(1).max(128),
+  sourceSeason: z.string().trim().max(64).optional(),
+  jerseyName: z.string().trim().max(80).optional(),
+  teams: z.string().trim().max(200).optional(),
+  age: z.number().int().min(0).max(60).optional(),
+  heightCm: z.number().int().min(100).max(250).optional(),
+  weightKg: z.number().min(30).max(200).optional(),
+  strongerFoot: z.string().trim().max(20).optional(),
+  favoriteSide: z.string().trim().max(20).optional(),
+  registeredPosition: z.string().trim().max(40).optional(),
+  positions: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+  injury: z.number().int().min(0).max(8).optional(),
+  attributes: z.record(z.string(), z.number().min(0).max(99)).default({}),
+  cards: z
+    .record(z.string(), z.union([z.boolean(), z.string().max(80)]))
+    .default({}),
+});
+
+const staffEntityRecordSchema = entityRecordBaseSchema.extend({
+  entityType: z.literal('staff'),
+  sourceRole: z.string().trim().max(100).optional(),
+  sourceTeam: z.string().trim().max(120).optional(),
+  sourceSeason: z.string().trim().max(64).optional(),
+  versionLabel: z.string().trim().max(128).optional(),
+  attributes: z
+    .record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
+    .default({}),
+});
+
+const entityRecordSchema = z.discriminatedUnion('entityType', [
+  playerEntityRecordSchema,
+  staffEntityRecordSchema,
+]);
+
+const FootballDocumentInputSchema = z
+  .object({
+    sourceUrl: z.string().url().max(2048),
+    sourceProvider: z.enum(sourceProviders),
+    title: z.string().trim().min(1).max(500),
+    content: z.string().trim().min(1).max(250_000),
+    language: z.string().trim().min(2).max(16),
+    corpus: z.enum(corpora),
+    sourceKind: z.string().trim().min(1).max(80),
+    collectedAt: z.string().datetime({ offset: true }),
+    historicalReferenceDate: z.string().date().optional(),
+    referencePeriodStart: z.string().date().optional(),
+    referencePeriodEnd: z.string().date().optional(),
+    relatedSources: z.array(z.string().url().max(2048)).max(20).default([]),
+    entityRecord: entityRecordSchema.optional(),
+  })
+  .superRefine((value, context) => {
+    if (
+      value.entityRecord?.entityType === 'player' &&
+      value.corpus !== 'football_players'
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['entityRecord'],
+        message: 'Player entity records must use the football_players corpus.',
+      });
+    }
+
+    if (
+      value.entityRecord?.entityType === 'staff' &&
+      value.corpus !== 'football_staff'
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['entityRecord'],
+        message: 'Staff entity records must use the football_staff corpus.',
+      });
+    }
+  });
 
 export type FootballDocumentInput = z.input<typeof FootballDocumentInputSchema>;
 
@@ -54,6 +123,7 @@ export type NormalizedFootballDocument = {
   referencePeriodStart: string | null;
   referencePeriodEnd: string | null;
   relatedSources: string[];
+  entityRecord?: z.infer<typeof entityRecordSchema>;
   reliability: 'low';
   verificationStatus: 'unverified_source_content';
 };
@@ -207,6 +277,7 @@ export function normalizeFootballDocument(
     value.corpus,
     value.language.toLowerCase(),
     canonicalContent,
+    ...(value.entityRecord ? [JSON.stringify(value.entityRecord)] : []),
   ].join('\n\u0000\n');
   const contentHash = createHash('sha256')
     .update(hashInput, 'utf8')
@@ -228,6 +299,7 @@ export function normalizeFootballDocument(
     referencePeriodStart: value.referencePeriodStart ?? null,
     referencePeriodEnd: value.referencePeriodEnd ?? null,
     relatedSources,
+    entityRecord: value.entityRecord,
     reliability: 'low',
     verificationStatus: 'unverified_source_content',
   };

@@ -319,18 +319,30 @@ export async function searchFootballVectors(
         (result.result?.points ?? []).map((point) => ({
           chunk_id: point.id,
           chunk_index: Number(point.payload?.chunk_index ?? 0),
-          content: String(point.payload?.text ?? point.payload?.content ?? ''),
+          content: String(
+            point.payload?.text ??
+              point.payload?.content ??
+              point.payload?.full_text ??
+              '',
+          ),
           language:
             typeof point.payload?.language === 'string'
               ? point.payload.language
               : null,
           title_path: Array.isArray(point.payload?.title_path)
             ? point.payload.title_path.map(String)
-            : null,
+            : typeof point.payload?.title === 'string'
+              ? [point.payload.title]
+              : null,
           source_url:
             typeof point.payload?.source_url === 'string'
               ? point.payload.source_url
-              : null,
+              : Array.isArray(point.payload?.source_urls) &&
+                  typeof point.payload.source_urls[0] === 'string'
+                ? point.payload.source_urls[0]
+                : typeof point.payload?.source_path === 'string'
+                  ? point.payload.source_path
+                  : null,
           score: Number(point.score),
           source: 'qdrant' as const,
         })),
@@ -363,7 +375,9 @@ export async function searchFootballVectors(
         (result.matches ?? []).map((match) => ({
           chunk_id: match.id,
           chunk_index: Number(match.metadata?.chunk_index ?? 0),
-          content: String(match.metadata?.text ?? ''),
+          content: String(
+            match.metadata?.text ?? match.metadata?.content ?? '',
+          ),
           language:
             typeof match.metadata?.language === 'string'
               ? match.metadata.language
@@ -371,11 +385,15 @@ export async function searchFootballVectors(
           title_path:
             typeof match.metadata?.title_path === 'string'
               ? [match.metadata.title_path]
-              : null,
+              : typeof match.metadata?.title === 'string'
+                ? [match.metadata.title]
+                : null,
           source_url:
             typeof match.metadata?.source_url === 'string'
               ? match.metadata.source_url
-              : null,
+              : typeof match.metadata?.source_path === 'string'
+                ? match.metadata.source_path
+                : null,
           score: Number(match.score ?? 0),
           source: 'pinecone' as const,
         })),
