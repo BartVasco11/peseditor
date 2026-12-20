@@ -7,6 +7,8 @@ const sourceProviders = [
   'jina',
   'tavily',
   'scrapingbee',
+  'exa',
+  'parallel',
   'manual',
 ] as const;
 const corpora = [
@@ -125,6 +127,15 @@ const FootballDocumentInputSchema = z
         code: z.ZodIssueCode.custom,
         path: ['entityRecord'],
         message: 'Staff entity records must use the football_staff corpus.',
+      });
+    }
+
+    if (value.sourceProvider !== 'manual' && !value.curation) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['curation'],
+        message:
+          'Automated captures require an approved curation envelope before ingestion.',
       });
     }
 
@@ -348,8 +359,8 @@ export function normalizeFootballDocument(
     referencePeriodStart: value.referencePeriodStart ?? null,
     referencePeriodEnd: value.referencePeriodEnd ?? null,
     relatedSources,
-    entityRecord: value.entityRecord,
-    curation: value.curation,
+    ...(value.entityRecord ? { entityRecord: value.entityRecord } : {}),
+    ...(value.curation ? { curation: value.curation } : {}),
     reliability: 'low',
     verificationStatus: 'unverified_source_content',
   };

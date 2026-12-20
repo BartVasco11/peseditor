@@ -8,7 +8,7 @@ import {
 
 const validInput = {
   sourceUrl: 'https://example.org/history/player?utm_source=test#section',
-  sourceProvider: 'firecrawl',
+  sourceProvider: 'manual',
   title: 'Historical player profile',
   content: 'First paragraph.\r\nSecond paragraph.',
   language: 'PT-BR',
@@ -210,6 +210,19 @@ test('requires curation approval before staged source ingestion', () => {
     () =>
       normalizeFootballDocument({
         ...validInput,
+        sourceProvider: 'firecrawl',
+      }),
+    (error: unknown) =>
+      error instanceof FootballDocumentValidationError &&
+      error.issues?.some((issue) =>
+        issue.message.includes('Automated captures require'),
+      ),
+  );
+
+  assert.throws(
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
         curation: {
           reviewStatus: 'pending_review',
           queueStatus: 'captured_full_page_pending_curatorial_validation',
@@ -258,4 +271,21 @@ test('requires curation approval before staged source ingestion', () => {
         issue.message.includes('excluded staging items'),
       ),
   );
+});
+
+test('accepts Exa and Parallel captures only with approved curation metadata', () => {
+  for (const sourceProvider of ['exa', 'parallel'] as const) {
+    const document = normalizeFootballDocument({
+      ...validInput,
+      sourceProvider,
+      curation: {
+        reviewStatus: 'approved_for_ingestion',
+        queueStatus: 'captured_full_page_curatorial_validated',
+        captureMethod: sourceProvider,
+        captureCompleteness: 'full_page',
+      },
+    });
+    assert.equal(document.sourceProvider, sourceProvider);
+    assert.equal(document.curation?.reviewStatus, 'approved_for_ingestion');
+  }
 });

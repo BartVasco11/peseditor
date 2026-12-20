@@ -36,7 +36,7 @@ The legacy `PES.football_documents` collection is not read, modified, migrated, 
 }
 ```
 
-Allowed providers: `firecrawl`, `jina`, `tavily`, `scrapingbee`, `manual`.
+Allowed providers: `firecrawl`, `jina`, `tavily`, `scrapingbee`, `exa`, `parallel`, `manual`. Every automated provider requires an approved `curation` envelope; only `manual` submissions may omit it.
 
 For a structured player source, add an `entityRecord` and set `corpus` to `football_players`:
 
