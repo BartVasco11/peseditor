@@ -172,3 +172,19 @@ pnpm exec tsc --noEmit --incremental false --pretty false
 ```
 
 Unit tests use an in-memory fake collection; they do not connect to Atlas or write real documents.
+
+## Preview smoke test
+
+- The Preview home page returned HTTP 200.
+- Authenticated `GET /api/football-rag/search` returned HTTP 200 with five results.
+- The result set used `neon_fts`, `qdrant_lexical`, and `pinecone`; all five results had `curationStatus=approved_for_ingestion`.
+- No Production deployment or database change was made.
+
+## Approved batch 2026-12-20
+
+- Ten sources are approved: seven technical/position references and three secondary/tertiary historical or attribute references.
+- MongoDB: seven existing documents updated idempotently and three new documents inserted.
+- Qdrant/Pinecone: 79 approved chunks indexed.
+- Neon FTS: 79 approved chunks indexed in `football_rag.approved_chunks`; the app connects with a read-only role.
+- Prisma audit: ten source rows and ten completed ingestion jobs.
+- Remaining queue: 600 entries are not approved; 532 still await capture, 14 await visual transcription, and two require manual access. The remaining captured entries still require source-specific review.

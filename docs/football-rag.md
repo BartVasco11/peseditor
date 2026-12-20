@@ -48,7 +48,9 @@ For the feature rollout, vector credentials must be scoped to the `feat/football
 - The existing Neon source-corpus index has 14,978 chunks and 7,939 canonical PES 2013 player records in `football_rag.canonical_players`.
 - Earlier local pilot validation used Jina `jina-embeddings-v3` with 1024 dimensions and confirmed retrieval from Qdrant and Pinecone.
 - Qdrant full-text indexes are active on `content` and `curation_status` payload fields in `pes_language_lexical_v1`, `football_knowledge_v1`, and `pes_game_knowledge`. PES game documents are dual-indexed: Pinecone for semantic retrieval and Qdrant `pes_game_knowledge` for lexical retrieval.
-- Seven explicitly approved source documents are present in MongoDB and audited in the isolated Preview Neon branch. Their 66 chunks are indexed in Qdrant/Pinecone and in the dedicated Neon `football_rag.approved_chunks` table. The Neon role used by the app is read-only. Existing MongoDB content was preserved on duplicate hashes.
-- Neon read-only role validation returned 66 approved chunks across seven documents; full-text queries returned matching chunks for attribute and position terms.
+- Ten explicitly approved source documents are present in MongoDB and audited in the isolated Preview Neon branch. Their 79 chunks are indexed in Qdrant/Pinecone and in the dedicated Neon `football_rag.approved_chunks` table. The Neon role used by the app is read-only. Existing MongoDB content was preserved on duplicate hashes.
+- Neon read-only role validation returned 79 approved chunks across ten documents; full-text queries returned matching chunks for attribute and position terms.
 - Local retrieval smoke test returned results from Qdrant lexical, Qdrant semantic, and Pinecone semantic paths. The curation gate rejected every pending/unknown source in the test; only approved records are eligible.
-- The new Preview home page returned HTTP 200 and rendered a guest session after the MongoDB Preview fallback was deployed. The authenticated RAG endpoint still needs a session-bound request test.
+- Preview smoke test passed: the home page returned HTTP 200, and `GET /api/football-rag/search` returned HTTP 200 with five results. The result set included `neon_fts`, `qdrant_lexical`, and `pinecone`; all five results had `curationStatus=approved_for_ingestion`.
+
+- A second Preview query for historical-player context returned five approved results, including the newly curated Pes Retro Stats and Football Ratings sources; retrieval sources included Neon FTS, Qdrant, and Pinecone.
