@@ -280,8 +280,14 @@ async function prepareEntity(
   try {
     resolution = await resolveCanonicalBenchmark({
       entityType: entity.entityType,
-      displayName: entity.displayName,
-      nationality: entity.nationality,
+      displayName:
+        typeof entity.rawRecord.canonicalDisplayName === 'string'
+          ? entity.rawRecord.canonicalDisplayName
+          : entity.displayName,
+      nationality:
+        typeof entity.rawRecord.canonicalNationality === 'string'
+          ? entity.rawRecord.canonicalNationality
+          : entity.nationality,
       explicitId:
         entity.entityType === 'player'
           ? entity.canonicalPlayerId
