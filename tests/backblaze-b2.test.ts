@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   createPresignedGetUrl,
   createPresignedPutUrl,
+  deleteBackblazeObject,
   validateBackblazeObjectKey,
 } from '../lib/storage/backblaze-b2';
 
@@ -63,4 +64,25 @@ test('rejects object keys that could escape the storage prefix', () => {
     validateBackblazeObjectKey('source-assets/2026/page-01.jpg'),
     'source-assets/2026/page-01.jpg',
   );
+});
+
+test('deletes a Backblaze object with a signed S3 request', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestMethod: string | undefined;
+  let authorization: string | null = null;
+
+  globalThis.fetch = (async (_input, init) => {
+    requestMethod = init?.method;
+    authorization = new Headers(init?.headers).get('authorization');
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+
+  try {
+    const deleted = await deleteBackblazeObject('smoke-tests/pes-crud/test.json');
+    assert.equal(deleted, true);
+    assert.equal(requestMethod, 'DELETE');
+    assert.match(authorization ?? '', /^AWS4-HMAC-SHA256 /);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
