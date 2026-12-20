@@ -7,6 +7,7 @@ import {
   searchFootballVectors,
   type FootballVectorMatch,
 } from './football-vector';
+import { isApprovedFootballSourceStatus } from '../ingestion/curation-policy';
 
 export type FootballChunk = {
   chunk_id: string;
@@ -173,11 +174,17 @@ export async function searchFootballKnowledge(
     );
   }
 
-  const lexical =
-    lexicalResult.status === 'fulfilled' ? lexicalResult.value : [];
-  const qdrantLexical =
-    qdrantLexicalResult.status === 'fulfilled' ? qdrantLexicalResult.value : [];
-  const vectors = vectorResult.status === 'fulfilled' ? vectorResult.value : [];
+  const isApproved = (row: Pick<FootballChunk, 'curation_status'>) =>
+    isApprovedFootballSourceStatus(row.curation_status);
+  const lexical = (
+    lexicalResult.status === 'fulfilled' ? lexicalResult.value : []
+  ).filter(isApproved);
+  const qdrantLexical = (
+    qdrantLexicalResult.status === 'fulfilled' ? qdrantLexicalResult.value : []
+  ).filter(isApproved);
+  const vectors = (
+    vectorResult.status === 'fulfilled' ? vectorResult.value : []
+  ).filter(isApproved);
   const fused = new Map<string, FootballChunk & { fusionScore: number }>();
 
   const add = (

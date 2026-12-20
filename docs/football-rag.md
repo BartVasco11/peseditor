@@ -1,6 +1,6 @@
 # Football RAG search (hybrid)
 
-The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Qdrant full-text payload indexes with semantic retrieval from Qdrant and Pinecone. Neon PostgreSQL full-text search remains an optional additional lexical source when `NEON_DATABASE_URL` is available; the Preview Neon project has exhausted its free-plan compute quota, so Qdrant provides the active lexical path.
+The authenticated endpoint `GET /api/football-rag/search` combines lexical retrieval from Qdrant full-text payload indexes with semantic retrieval from Qdrant and Pinecone. Qdrant is the active lexical path. Neon PostgreSQL full-text search is dormant in Preview because its project quota is exhausted and its legacy chunk table does not carry the required curation status. Retrieval from every provider is restricted to records whose `curation_status` (or Pinecone `curation_review_status`) is exactly `approved_for_ingestion`.
 
 ## Request
 
@@ -16,10 +16,11 @@ A valid application session is required. The `q` parameter must contain 1–200 
 2. If `NEON_DATABASE_URL` is configured, also run PostgreSQL `tsquery` retrieval from `football_rag.chunks`.
 3. Generate a Jina `jina-embeddings-v3` query vector (1024 dimensions).
 4. Search Qdrant `football_knowledge_v1` and Pinecone namespace `game-knowledge`.
-5. Fuse ranked results using Reciprocal Rank Fusion (RRF).
-6. Return the highest-ranked chunks with source provenance and retrieval-source labels.
+5. Reject every lexical or semantic match without an explicit `approved_for_ingestion` curation status.
+6. Fuse the remaining ranked results using Reciprocal Rank Fusion (RRF).
+7. Return the highest-ranked approved chunks with source provenance and retrieval-source labels.
 
-The vector adapters accept Qdrant payload text in `text`, `content`, or `full_text`, and Pinecone metadata text in either `text` or `content`. They also normalize existing `source_urls`/`source_path` fields and return curation provenance when available. Provider failures are isolated so an unavailable vector destination does not automatically suppress results from another available retrieval path.
+The vector adapters accept Qdrant payload text in `text`, `content`, or `full_text`, and Pinecone metadata text in either `text` or `content`. They normalize existing `source_urls`/`source_path` fields and return curation provenance. Missing, pending, rejected, excluded, or unknown curation states are not eligible for RAG retrieval. Provider failures are isolated so an unavailable vector destination does not automatically suppress results from another available retrieval path.
 
 ## Response
 
@@ -47,4 +48,6 @@ For the feature rollout, vector credentials must be scoped to the `feat/football
 - The existing Neon source-corpus index has 14,978 chunks and 7,939 canonical PES 2013 player records in `football_rag.canonical_players`.
 - Earlier local pilot validation used Jina `jina-embeddings-v3` with 1024 dimensions and confirmed retrieval from Qdrant and Pinecone.
 - Qdrant full-text indexes are active on the `content` payload field in `pes_language_lexical_v1`, `football_knowledge_v1`, and `pes_game_knowledge`. PES game documents are dual-indexed: Pinecone for semantic retrieval and Qdrant `pes_game_knowledge` for lexical retrieval.
-- A local end-to-end retrieval smoke test returned results from `qdrant_lexical` and semantic `qdrant` sources. The authenticated Preview API smoke test remains to be completed after the new deployment.
+- Seven explicitly approved source documents were upserted to MongoDB and audited in the isolated Preview Neon branch; vector indexing returned 66 chunks across Qdrant/Pinecone. Existing content was preserved on duplicate hashes.
+- Local retrieval smoke test returned results from Qdrant lexical, Qdrant semantic, and Pinecone semantic paths. After the curation filter change, only approved records are eligible.
+- The new Preview home page returned HTTP 200 and rendered a guest session after the MongoDB Preview fallback was deployed. The authenticated RAG endpoint still needs a session-bound request test.

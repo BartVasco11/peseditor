@@ -426,7 +426,13 @@ export async function searchFootballLexical(
         },
         body: JSON.stringify({
           filter: {
-            must: [{ key: 'content', match: { text: token } }],
+            must: [
+              { key: 'content', match: { text: token } },
+              {
+                key: 'curation_status',
+                match: { value: 'approved_for_ingestion' },
+              },
+            ],
           },
           limit: Math.min(100, safeLimit * 20),
           with_payload: true,
@@ -551,6 +557,14 @@ export async function searchFootballVectors(
         body: JSON.stringify({
           query: queryVector,
           limit: safeLimit,
+          filter: {
+            must: [
+              {
+                key: 'curation_status',
+                match: { value: 'approved_for_ingestion' },
+              },
+            ],
+          },
           with_payload: true,
         }),
       }).then((result) =>
@@ -618,6 +632,9 @@ export async function searchFootballVectors(
           vector: queryVector,
           topK: safeLimit,
           namespace: PINECONE_NAMESPACE,
+          filter: {
+            curation_review_status: { $eq: 'approved_for_ingestion' },
+          },
           includeMetadata: true,
         }),
       }).then((result) =>

@@ -42,6 +42,22 @@ Manifest:
 
 The legacy `players_clean.jsonl` is not a current source of labels: 223 records differ in at least one of the 26 Tabela_1 attributes, 134 differ in at least one card flag, and 227 differ in at least one of those dimensions (the groups overlap). For example, ID 822 (GERRARD) has Shot Accuracy 83 in the legacy file versus 84 in the current canonical table. The new export was therefore taken directly from `public.pes`.
 
+## Derived raw-record formatting SFT split
+
+A second, distinct SFT task was generated from the canonical slot-26 raw export. It teaches deterministic conversion from a structured source record into the exact `Dados_complementares`, 26-line `Tabela_1`, and active-card output.
+
+- Total: 7,939 unique player records.
+- Training split: 7,138.
+- Validation split: 801.
+- Structural validation: passed for all records; exactly 26 ordered attribute lines per target; all values within their required ranges.
+- Files: `Cerebro_Futebolistico/FineTuning/pes2013_slot26_format_sft_train_20261220.jsonl` and `pes2013_slot26_format_sft_validation_20261220.jsonl`.
+- Manifest: `Cerebro_Futebolistico/FineTuning/pes2013_slot26_format_sft_manifest_20261220.json`.
+- Mapping review remains required for `shot_power -> Kicking Power` and `mentality -> Tenacity` before training.
+
+This is still a canonical PES 2013 formatting task, not historical-player rating inference. It is separate from the 7,939-example canonical lookup task above.
+
+The 56 records in the Qdrant `pes_historical_recreation` collection and the 56 vectors in Pinecone's `historical-recreation` namespace were inspected. They are document/prompt material, not complete accepted historical player sheets with 26 labeled attributes, so they were excluded from historical SFT.
+
 ## Historical recreation dataset
 
 Still blocked pending the user's accepted historical player sheets and corrections. These examples need to encode peak physical, technical, psychological and tactical performance, the user's rating calibration, and the Equalizador de contexto histórico. The 7,939 canonical lookup examples must remain a separate task.
