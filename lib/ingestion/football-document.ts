@@ -125,14 +125,19 @@ const FootballDocumentInputSchema = z
     curation: curationSchema.optional(),
   })
   .superRefine((value, context) => {
+    const isVersionedGamePlayerProfile =
+      value.corpus === 'football_games' &&
+      value.sourceKind === 'pes_editorial_player_profile';
+
     if (
       value.entityRecord?.entityType === 'player' &&
-      value.corpus !== 'football_players'
+      value.corpus !== 'football_players' &&
+      !isVersionedGamePlayerProfile
     ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['entityRecord'],
-        message: 'Player entity records must use the football_players corpus.',
+        message: 'Player entity records must use football_players, except versioned PES editorial player profiles in football_games.',
       });
     }
 
