@@ -20,7 +20,7 @@ async function authorizeBackblaze() {
     throw new Error('backblaze_credentials_not_configured');
   }
   const response = await fetch(
-    'https://api.backblazeb2.com/b2api/v3/b2_authorize_account',
+    'https://api.backblazeb2.com/b2api/v4/b2_authorize_account',
     {
       headers: {
         Authorization: 'Basic ' + Buffer.from(keyId + ':' + applicationKey).toString('base64'),
@@ -32,12 +32,21 @@ async function authorizeBackblaze() {
     throw new Error('backblaze_authorize_http_' + response.status);
   }
   const result = (await response.json()) as {
-    allowed?: { bucketName?: string | null; bucketId?: string | null; capabilities?: string[] };
+    apiInfo?: {
+      storageApi?: {
+        allowed?: {
+          buckets?: Array<{ id?: string; name?: string | null }>;
+          capabilities?: string[];
+          namePrefix?: string | null;
+        };
+      };
+    };
   };
+  const allowed = result.apiInfo?.storageApi?.allowed;
   return {
-    bucketName: result.allowed?.bucketName ?? null,
-    bucketId: result.allowed?.bucketId ?? null,
-    capabilities: result.allowed?.capabilities ?? [],
+    buckets: allowed?.buckets ?? [],
+    capabilities: allowed?.capabilities ?? [],
+    namePrefix: allowed?.namePrefix ?? null,
     configuredBucket: process.env.BACKBLAZE_B2_BUCKET ?? null,
   };
 }
