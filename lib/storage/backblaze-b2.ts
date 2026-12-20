@@ -245,6 +245,57 @@ export function createPresignedGetUrl(input: {
   );
 }
 
+export async function deleteBackblazeObject(
+  objectKey: string,
+): Promise<boolean> {
+  const config = getBackblazeConfig();
+  const path = objectPath(config, objectKey);
+  const url = config.endpoint.origin + path;
+  const amzDate = amzTimestamp();
+  const dateStamp = amzDate.slice(0, 8);
+  const scope = dateStamp + '/' + config.region + '/s3/aws4_request';
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+  const canonicalHeaders =
+    'host:' + config.endpoint.host + '\n' +
+    'x-amz-content-sha256:UNSIGNED-PAYLOAD\n' +
+    'x-amz-date:' + amzDate + '\n';
+  const canonicalRequest = [
+    'DELETE',
+    path,
+    '',
+    canonicalHeaders,
+    signedHeaders,
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+  const result = signatureFor(config, amzDate, canonicalRequest);
+  const authorization =
+    'AWS4-HMAC-SHA256 Credential=' +
+    config.keyId +
+    '/' +
+    scope +
+    ', SignedHeaders=' +
+    signedHeaders +
+    ', Signature=' +
+    result.signature;
+
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: {
+      Authorization: authorization,
+      'x-amz-date': amzDate,
+      'x-amz-content-sha256': 'UNSIGNED-PAYLOAD',
+    },
+    cache: 'no-store',
+  });
+
+  if (response.status === 404) return false;
+  if (!response.ok) {
+    throw new Error('backblaze_delete_http_' + response.status);
+  }
+
+  return true;
+}
+
 export async function headBackblazeObject(
   objectKey: string,
 ): Promise<BackblazeObjectHead | null> {
