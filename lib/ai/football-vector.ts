@@ -264,10 +264,14 @@ async function upsertWeaviateChunk(
     properties.historicalReferenceDate = document.historicalReferenceDate;
   }
   if (document.referencePeriodStart) {
-    properties.referencePeriodStart = document.referencePeriodStart;
+    properties.referencePeriodStart = document.referencePeriodStart.includes('T')
+      ? document.referencePeriodStart
+      : document.referencePeriodStart + 'T00:00:00Z';
   }
   if (document.referencePeriodEnd) {
-    properties.referencePeriodEnd = document.referencePeriodEnd;
+    properties.referencePeriodEnd = document.referencePeriodEnd.includes('T')
+      ? document.referencePeriodEnd
+      : document.referencePeriodEnd + 'T23:59:59Z';
   }
 
   const body = JSON.stringify({
