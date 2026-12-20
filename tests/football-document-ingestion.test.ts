@@ -290,3 +290,51 @@ test('accepts Exa and Parallel captures only with approved curation metadata', (
     assert.equal(document.curation?.reviewStatus, 'approved_for_ingestion');
   }
 });
+
+test('accepts versioned PES editorial player profiles in the football_games corpus', () => {
+  const document = normalizeFootballDocument({
+    ...validInput,
+    sourceProvider: 'parallel',
+    corpus: 'football_games',
+    sourceKind: 'pes_editorial_player_profile',
+    curation: { reviewStatus: 'approved_for_ingestion' },
+    entityRecord: {
+      entityType: 'player',
+      displayName: 'Dino Zoff',
+      sourcePlayerId: 'pesstats-e-frain:dino-zoff.html',
+      canonicalPlayerId: '32764',
+      sourceGame: 'PES (edition ambiguous)',
+      versionLabel: 'PES-era editorial profile — Dino Zoff',
+      attributes: {},
+      cards: {},
+      rawRecord: {
+        canonicalDisplayName: 'DINO ZOFF',
+        canonicalNationality: 'Italy',
+      },
+    },
+  });
+
+  assert.equal(document.corpus, 'football_games');
+  assert.equal(document.entityRecord?.entityType, 'player');
+});
+
+test('rejects player entity records in unrelated corpora', () => {
+  assert.throws(
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        corpus: 'football_general',
+        sourceKind: 'historical_player_profile',
+        entityRecord: {
+          entityType: 'player',
+          displayName: 'Dino Zoff',
+          sourcePlayerId: 'source:dino-zoff',
+          sourceGame: 'PES (edition ambiguous)',
+          versionLabel: 'Editorial profile',
+          attributes: {},
+          cards: {},
+        },
+      }),
+    FootballDocumentValidationError,
+  );
+});
