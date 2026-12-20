@@ -72,6 +72,20 @@ Allowed corpora:
 
 These corpus labels are routing metadata for document organization; they do not assert that a source has been fact-checked or that the record is a canonical entity.
 
+## Staging gate and curation provenance
+
+The local Cérebro Futebolístico queue is a source manifest, not an approval list. Before a staged source is submitted, its payload must carry `curation.reviewStatus: "approved_for_ingestion"`. The endpoint rejects pending, rejected, excluded, `DO_NOT_CRAWL`, and route-excluded items. It stores queue status, suggested route, source document/paragraphs, source tiers, capture method/completeness, curatorial use, and review flags in MongoDB, Prisma audit metadata, and vector payload metadata.
+
+Validate a local queue without ingesting it:
+
+```bash
+pnpm football:staging:validate "D:/path/to/ingestion_queue.jsonl"
+```
+
+The validator is read-only. It counts eligible, pending, excluded, duplicate, and invalid entries; it never fetches URLs or writes to a database.
+
+**Current staging snapshot (2026-12-20):** 611 queue entries, 0 approved for ingestion, 538 pending capture, 53 captured entries, of which 36 are explicitly marked pending review/validation, 14 visual-inspection/transcription items, 2 manual-access items, and 4 excluded routes. Therefore, 0 staged entries are currently eligible. No unreviewed staging content has been imported.
+
 ## Validation, provenance and canonical guard
 
 - Only HTTP(S) source URLs are accepted.

@@ -2,6 +2,8 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
+import type { NormalizedFootballDocument } from '../ingestion/football-document';
+
 const EMBEDDING_MODEL = 'jina-embeddings-v3';
 const EMBEDDING_DIMENSIONS = 1024;
 const EMBEDDING_BATCH_SIZE = 16;
@@ -19,6 +21,9 @@ export type FootballVectorMatch = {
   language: string | null;
   title_path: string[] | null;
   source_url: string | null;
+  curation_status: string | null;
+  source_tiers: string[] | null;
+  capture_completeness: string | null;
   score: number;
   source: 'qdrant' | 'pinecone';
 };
@@ -163,6 +168,7 @@ export async function indexFootballDocumentVectors(document: {
   historicalReferenceDate: string | null;
   referencePeriodStart: string | null;
   referencePeriodEnd: string | null;
+  curation?: NormalizedFootballDocument['curation'];
 }) {
   const config = getConfig();
   const targetReady =
@@ -240,6 +246,11 @@ export async function indexFootballDocumentVectors(document: {
               reference_period_end: document.referencePeriodEnd,
               verification_status: 'unverified_source_content',
               reliability: 'low',
+              curation: document.curation ?? null,
+              curation_status: document.curation?.reviewStatus ?? null,
+              source_tiers: document.curation?.sourceTiers ?? [],
+              capture_completeness:
+                document.curation?.captureCompleteness ?? null,
             },
           })),
         }),
@@ -274,6 +285,23 @@ export async function indexFootballDocumentVectors(document: {
             collected_at: document.collectedAt,
             verification_status: 'unverified_source_content',
             reliability: 'low',
+            curation_json: JSON.stringify(document.curation ?? null),
+            curation_review_status:
+              document.curation?.reviewStatus ?? 'not_provided',
+            capture_completeness: document.curation?.captureCompleteness ?? '',
+            queue_status: document.curation?.queueStatus ?? '',
+            suggested_route: document.curation?.suggestedRoute ?? '',
+            source_document: document.curation?.sourceDocument ?? '',
+            source_paragraphs_json: JSON.stringify(
+              document.curation?.sourceParagraphs ?? [],
+            ),
+            capture_method: document.curation?.captureMethod ?? '',
+            ...(document.curation?.sourceTiers?.length
+              ? { source_tiers: document.curation.sourceTiers }
+              : {}),
+            ...(document.curation?.reviewFlags?.length
+              ? { review_flags: document.curation.reviewFlags }
+              : {}),
           },
         })),
       }),
@@ -343,6 +371,17 @@ export async function searchFootballVectors(
                 : typeof point.payload?.source_path === 'string'
                   ? point.payload.source_path
                   : null,
+          curation_status:
+            typeof point.payload?.curation_status === 'string'
+              ? point.payload.curation_status
+              : null,
+          source_tiers: Array.isArray(point.payload?.source_tiers)
+            ? point.payload.source_tiers.map(String)
+            : null,
+          capture_completeness:
+            typeof point.payload?.capture_completeness === 'string'
+              ? point.payload.capture_completeness
+              : null,
           score: Number(point.score),
           source: 'qdrant' as const,
         })),
@@ -394,6 +433,17 @@ export async function searchFootballVectors(
               : typeof match.metadata?.source_path === 'string'
                 ? match.metadata.source_path
                 : null,
+          curation_status:
+            typeof match.metadata?.curation_review_status === 'string'
+              ? match.metadata.curation_review_status
+              : null,
+          source_tiers: Array.isArray(match.metadata?.source_tiers)
+            ? match.metadata.source_tiers.map(String)
+            : null,
+          capture_completeness:
+            typeof match.metadata?.capture_completeness === 'string'
+              ? match.metadata.capture_completeness
+              : null,
           score: Number(match.score ?? 0),
           source: 'pinecone' as const,
         })),

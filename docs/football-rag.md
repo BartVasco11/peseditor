@@ -18,7 +18,7 @@ A valid application session is required. The `q` parameter must contain 1–200 
 4. Fuse ranked results using Reciprocal Rank Fusion (RRF).
 5. Return the highest-ranked chunks with source provenance and retrieval-source labels.
 
-The vector adapters accept Qdrant payload text in either `text` or `content`, and Pinecone metadata text in `text`. Provider failures are isolated so an unavailable vector destination does not automatically suppress results from another available retrieval path.
+The vector adapters accept Qdrant payload text in `text`, `content`, or `full_text`, and Pinecone metadata text in either `text` or `content`. They also normalize existing `source_urls`/`source_path` fields and return curation provenance when available. Provider failures are isolated so an unavailable vector destination does not automatically suppress results from another available retrieval path.
 
 ## Response
 
@@ -27,6 +27,7 @@ The response contains `query`, `count`, and `results`. Each result includes:
 - `chunkId`, `chunkIndex`, `content`
 - `language`, `titlePath`, `sourceUrl`
 - `sources` (one or more of `neon_fts`, `qdrant`, `pinecone`)
+- `curationStatus`, `sourceTiers`, and `captureCompleteness` when supplied by the source pipeline
 - `score` (RRF fusion score)
 
 Local source paths and credentials are not returned.

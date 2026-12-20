@@ -21,6 +21,29 @@ const corpora = [
   'football_competitions',
 ] as const;
 
+const curationSchema = z
+  .object({
+    reviewStatus: z.enum([
+      'pending_review',
+      'approved_for_ingestion',
+      'rejected',
+      'excluded',
+    ]),
+    queueStatus: z.string().trim().max(120).optional(),
+    suggestedRoute: z.string().trim().max(160).optional(),
+    sourceDocument: z.string().trim().max(200).optional(),
+    sourceParagraphs: z
+      .array(z.number().int().positive())
+      .max(1000)
+      .default([]),
+    sourceTiers: z.array(z.string().trim().max(80)).max(20).default([]),
+    captureMethod: z.string().trim().max(120).optional(),
+    captureCompleteness: z.string().trim().max(80).optional(),
+    curatorialUse: z.string().trim().max(2000).optional(),
+    reviewFlags: z.array(z.string().trim().max(500)).max(50).default([]),
+  })
+  .strict();
+
 const entityRecordBaseSchema = z.object({
   displayName: z.string().trim().min(1).max(200),
   nationality: z.string().trim().max(80).optional(),
@@ -80,6 +103,7 @@ const FootballDocumentInputSchema = z
     referencePeriodEnd: z.string().date().optional(),
     relatedSources: z.array(z.string().url().max(2048)).max(20).default([]),
     entityRecord: entityRecordSchema.optional(),
+    curation: curationSchema.optional(),
   })
   .superRefine((value, context) => {
     if (
@@ -103,6 +127,30 @@ const FootballDocumentInputSchema = z
         message: 'Staff entity records must use the football_staff corpus.',
       });
     }
+
+    if (
+      value.curation &&
+      value.curation.reviewStatus !== 'approved_for_ingestion'
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['curation', 'reviewStatus'],
+        message:
+          'Staged content must be approved for ingestion before it can be persisted.',
+      });
+    }
+
+    if (
+      value.curation?.queueStatus?.toLowerCase().includes('pending') ||
+      /do_not_crawl|exclude/i.test(value.curation?.suggestedRoute ?? '')
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['curation'],
+        message:
+          'Pending or excluded staging items cannot enter the ingestion pipeline.',
+      });
+    }
   });
 
 export type FootballDocumentInput = z.input<typeof FootballDocumentInputSchema>;
@@ -124,6 +172,7 @@ export type NormalizedFootballDocument = {
   referencePeriodEnd: string | null;
   relatedSources: string[];
   entityRecord?: z.infer<typeof entityRecordSchema>;
+  curation?: z.infer<typeof curationSchema>;
   reliability: 'low';
   verificationStatus: 'unverified_source_content';
 };
@@ -300,6 +349,7 @@ export function normalizeFootballDocument(
     referencePeriodEnd: value.referencePeriodEnd ?? null,
     relatedSources,
     entityRecord: value.entityRecord,
+    curation: value.curation,
     reliability: 'low',
     verificationStatus: 'unverified_source_content',
   };

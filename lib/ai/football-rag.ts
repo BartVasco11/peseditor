@@ -14,6 +14,9 @@ export type FootballChunk = {
   language: string | null;
   title_path: string[] | null;
   source_url: string | null;
+  curation_status: string | null;
+  source_tiers: string[] | null;
+  capture_completeness: string | null;
   score: number;
   sources: string[];
 };
@@ -115,6 +118,9 @@ async function searchLexical(
       language,
       title_path,
       NULL::text AS source_url,
+      NULL::text AS curation_status,
+      NULL::text[] AS source_tiers,
+      NULL::text AS capture_completeness,
       ts_rank_cd(search_vector, to_tsquery('simple', ${tsQuery}))::float8 AS score
     FROM football_rag.chunks
     WHERE search_vector @@ to_tsquery('simple', ${tsQuery})
@@ -175,6 +181,12 @@ export async function searchFootballKnowledge(
       if (!existing.sources.includes(source)) existing.sources.push(source);
       if (!existing.source_url && row.source_url)
         existing.source_url = row.source_url;
+      if (!existing.curation_status && row.curation_status)
+        existing.curation_status = row.curation_status;
+      if (!existing.source_tiers?.length && row.source_tiers?.length)
+        existing.source_tiers = row.source_tiers;
+      if (!existing.capture_completeness && row.capture_completeness)
+        existing.capture_completeness = row.capture_completeness;
       return;
     }
 

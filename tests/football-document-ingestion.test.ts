@@ -202,3 +202,60 @@ test('validates structured player and staff entity records against their corpora
       ),
   );
 });
+
+test('requires curation approval before staged source ingestion', () => {
+  const baseline = normalizeFootballDocument(validInput);
+
+  assert.throws(
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        curation: {
+          reviewStatus: 'pending_review',
+          queueStatus: 'captured_full_page_pending_curatorial_validation',
+        },
+      }),
+    (error: unknown) =>
+      error instanceof FootballDocumentValidationError &&
+      error.issues?.some((issue) =>
+        issue.message.includes('approved for ingestion'),
+      ),
+  );
+
+  const approved = normalizeFootballDocument({
+    ...validInput,
+    curation: {
+      reviewStatus: 'approved_for_ingestion',
+      queueStatus: 'captured_full_page_curatorial_validated',
+      suggestedRoute: 'Qdrant_position_knowledge',
+      sourceDocument: 'Dados.docx',
+      sourceParagraphs: [12, 13],
+      sourceTiers: ['primary_source'],
+      captureMethod: 'parallel_browser_capture',
+      captureCompleteness: 'full_page',
+      curatorialUse: 'Historical tactical reference',
+      reviewFlags: [],
+    },
+  });
+
+  assert.equal(approved.curation?.reviewStatus, 'approved_for_ingestion');
+  assert.deepEqual(approved.curation?.sourceTiers, ['primary_source']);
+  assert.equal(approved.curation?.captureCompleteness, 'full_page');
+  assert.equal(approved.contentHash, baseline.contentHash);
+
+  assert.throws(
+    () =>
+      normalizeFootballDocument({
+        ...validInput,
+        curation: {
+          reviewStatus: 'approved_for_ingestion',
+          suggestedRoute: 'DO_NOT_CRAWL_or_duplicate_canonical_data',
+        },
+      }),
+    (error: unknown) =>
+      error instanceof FootballDocumentValidationError &&
+      error.issues?.some((issue) =>
+        issue.message.includes('excluded staging items'),
+      ),
+  );
+});

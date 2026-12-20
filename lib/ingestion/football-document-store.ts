@@ -15,7 +15,14 @@ export type MongoUpdateOneResult = {
 export type FootballDocumentCollection = {
   updateOne(
     filter: { contentHash: string },
-    update: { $setOnInsert: NormalizedFootballDocument },
+    update:
+      | { $setOnInsert: NormalizedFootballDocument }
+      | {
+          $setOnInsert: Omit<NormalizedFootballDocument, 'curation'>;
+          $set: {
+            curation: NonNullable<NormalizedFootballDocument['curation']>;
+          };
+        },
     options: { upsert: true },
   ): Promise<MongoUpdateOneResult>;
 };
@@ -24,16 +31,26 @@ export type FootballDocumentCollection = {
  * Idempotent persistence boundary for a MongoDB collection.
  *
  * The caller must provide a collection with a unique index on contentHash.
- * $setOnInsert preserves the first captured source record and never silently
- * overwrites evidence when the same source/content is ingested again.
+ * $setOnInsert preserves the first captured source content. A reviewed curation
+ * envelope may be refreshed on duplicates without replacing the source evidence.
  */
 export async function upsertFootballDocument(
   collection: FootballDocumentCollection,
   document: NormalizedFootballDocument,
 ): Promise<FootballDocumentUpsertResult> {
+  const update = document.curation
+    ? (() => {
+        const { curation, ...documentWithoutCuration } = document;
+        return {
+          $setOnInsert: documentWithoutCuration,
+          $set: { curation },
+        };
+      })()
+    : { $setOnInsert: document };
+
   const result = await collection.updateOne(
     { contentHash: document.contentHash },
-    { $setOnInsert: document },
+    update,
     { upsert: true },
   );
 

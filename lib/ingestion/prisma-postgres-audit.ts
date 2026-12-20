@@ -109,6 +109,7 @@ export async function recordFootballDocumentIngestionAudit(
     referencePeriodStart: document.referencePeriodStart,
     referencePeriodEnd: document.referencePeriodEnd,
     relatedSources: document.relatedSources,
+    curation: document.curation ?? null,
     mongo: {
       collection: 'PES.football_document_ingestion',
       inserted: input.inserted,
@@ -147,7 +148,7 @@ export async function recordFootballDocumentIngestionAudit(
         1,
         ${metadata}::jsonb
       )
-      ON CONFLICT (source_id) DO NOTHING
+      ON CONFLICT (source_id) DO UPDATE SET metadata = EXCLUDED.metadata
     `;
 
     if (entity && entityId && versionId) {
@@ -289,7 +290,11 @@ export async function recordFootballDocumentIngestionAudit(
         ${metadata}::jsonb,
         NOW()
       )
-      ON CONFLICT (job_id) DO NOTHING
+      ON CONFLICT (job_id) DO UPDATE SET
+        target_table = EXCLUDED.target_table,
+        status = EXCLUDED.status,
+        metadata = EXCLUDED.metadata,
+        completed_at = NOW()
     `;
   });
 
