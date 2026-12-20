@@ -154,7 +154,6 @@ export async function GET(request: Request) {
       const objectsUrl = new URL(weaviateUrl + '/v1/objects');
       objectsUrl.searchParams.set('class', 'FootballKnowledgeIndex');
       objectsUrl.searchParams.set('limit', '1000');
-      objectsUrl.searchParams.set('include', 'properties');
       if (after) objectsUrl.searchParams.set('after', after);
 
       const response = await fetch(objectsUrl, {
