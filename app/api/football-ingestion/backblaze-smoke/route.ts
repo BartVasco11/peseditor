@@ -166,7 +166,7 @@ export async function GET(request: Request) {
     {
       status: passed ? 'passed' : 'failed',
       capabilities: authorization.capabilities,
-      allowedBucketName: authorization.bucketName,
+      allowedBuckets: authorization.buckets,
       configuredBucket: authorization.configuredBucket,
       objectKey,
       contentLength,
