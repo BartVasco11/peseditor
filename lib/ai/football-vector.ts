@@ -6,6 +6,8 @@ import type { NormalizedFootballDocument } from '../ingestion/football-document'
 
 const EMBEDDING_MODEL = 'jina-embeddings-v3';
 const COHERE_EMBEDDING_MODEL = 'embed-multilingual-v3.0';
+const MISTRAL_EMBEDDING_MODEL = 'mistral-embed';
+const MISTRAL_QDRANT_COLLECTION = 'football_knowledge_mistral_v1';
 const EMBEDDING_DIMENSIONS = 1024;
 const QDRANT_COHERE_COLLECTION = 'football_knowledge_cohere_v1';
 const EMBEDDING_BATCH_SIZE = 16;
@@ -22,7 +24,7 @@ export type FootballVectorIndexResult = {
   indexed: boolean;
   reason: string | null;
   chunks: number;
-  provider?: 'qdrant' | 'pinecone' | 'weaviate' | 'none';
+  provider?: 'qdrant' | 'pinecone' | 'weaviate' | 'none' | 'qdrant_mistral';
   intendedProvider?: 'qdrant' | 'pinecone';
   crossIndexed?: string[];
   transferStatus?: 'complete' | 'pending';
@@ -39,12 +41,13 @@ export type FootballVectorMatch = {
   source_tiers: string[] | null;
   capture_completeness: string | null;
   score: number;
-  source: 'qdrant' | 'qdrant_game' | 'qdrant_cohere' | 'pinecone' | 'qdrant_lexical' | 'weaviate';
+  source: 'qdrant' | 'qdrant_game' | 'qdrant_cohere' | 'qdrant_mistral' | 'pinecone' | 'qdrant_lexical' | 'weaviate';
 };
 
 type VectorConfig = {
   jinaKey: string;
   cohereKey: string;
+  mistralKey: string;
   qdrantUrl?: string;
   qdrantKey?: string;
   pineconeHost?: string;
@@ -63,6 +66,7 @@ function getConfig(): VectorConfig {
   return {
     jinaKey: process.env.JINA_API_KEY ?? '',
     cohereKey: process.env.COHERE_API_KEY ?? '',
+    mistralKey: process.env.MISTRAL_API_KEY ?? '',
     qdrantUrl: normalizeBaseUrl(process.env.QDRANT_URL),
     qdrantKey: process.env.QDRANT_API_KEY,
     pineconeHost: normalizeBaseUrl(process.env.PINECONE_PES_DT04_HOST),
@@ -75,8 +79,9 @@ function getConfig(): VectorConfig {
 export function getFootballVectorReadiness() {
   const config = getConfig();
   return {
-    embeddings: Boolean(config.jinaKey || config.cohereKey),
-    qdrant: Boolean((config.jinaKey || config.cohereKey) && config.qdrantUrl && config.qdrantKey),
+    embeddings: Boolean(config.jinaKey || config.cohereKey || config.mistralKey),
+    qdrant: Boolean((config.jinaKey || config.cohereKey || config.mistralKey) && config.qdrantUrl && config.qdrantKey),
+    qdrantMistral: Boolean(config.mistralKey && config.qdrantUrl && config.qdrantKey),
     pinecone: Boolean(
       config.jinaKey && config.pineconeHost && config.pineconeKey,
     ),
@@ -174,6 +179,37 @@ async function embedCohere(
     vectors.some((vector) => vector.length !== EMBEDDING_DIMENSIONS)
   ) {
     throw new Error('Cohere returned an unexpected embedding count or dimension.');
+  }
+  return vectors;
+}
+
+async function embedMistral(texts: string[]): Promise<number[][]> {
+  const { mistralKey } = getConfig();
+  if (!mistralKey) throw new Error('MISTRAL_API_KEY is not configured.');
+
+  const result = await requestJson<{
+    data?: Array<{ index?: number; embedding?: number[] }>;
+  }>('https://api.mistral.ai/v1/embeddings', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + mistralKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: MISTRAL_EMBEDDING_MODEL,
+      input: texts,
+    }),
+  });
+
+  const items = [...(result.data ?? [])].sort(
+    (left, right) => Number(left.index ?? 0) - Number(right.index ?? 0),
+  );
+  const vectors = items.map((item) => item.embedding ?? []);
+  if (
+    vectors.length !== texts.length ||
+    vectors.some((vector) => vector.length !== EMBEDDING_DIMENSIONS)
+  ) {
+    throw new Error('Mistral returned an unexpected embedding count or dimension.');
   }
   return vectors;
 }
@@ -387,6 +423,77 @@ export async function indexFootballDocumentVectors(
   document: NormalizedFootballDocument,
 ): Promise<FootballVectorIndexResult> {
   const config = getConfig();
+
+  if (config.mistralKey && config.qdrantUrl && config.qdrantKey) {
+    const chunks = chunkFootballText(document.content);
+    if (chunks.length === 0) {
+      return { indexed: false, reason: 'empty_after_chunking', chunks: 0 };
+    }
+
+    const vectors: number[][] = [];
+    for (let start = 0; start < chunks.length; start += EMBEDDING_BATCH_SIZE) {
+      vectors.push(
+        ...(await embedMistral(chunks.slice(start, start + EMBEDDING_BATCH_SIZE))),
+      );
+    }
+
+    const points = chunks.map((content, chunkIndex) => ({
+      id: stableUuid(document.documentId + ':' + chunkIndex),
+      vector: vectors[chunkIndex],
+      payload: {
+        record_type: 'source_chunk',
+        record_id: document.documentId + ':' + chunkIndex,
+        document_id: document.documentId,
+        chunk_index: chunkIndex,
+        text: content,
+        content,
+        title: document.title,
+        title_path: [document.title],
+        source_url: document.sourceUrl,
+        source_provider: document.sourceProvider,
+        source_kind: document.sourceKind,
+        language: document.language,
+        corpus: document.corpus,
+        content_hash: document.contentHash,
+        embedding_model: MISTRAL_EMBEDDING_MODEL,
+        embedding_dimensions: EMBEDDING_DIMENSIONS,
+        collected_at: document.collectedAt,
+        historical_reference_date: document.historicalReferenceDate,
+        reference_period_start: document.referencePeriodStart,
+        reference_period_end: document.referencePeriodEnd,
+        verification_status: document.verificationStatus,
+        reliability: document.reliability,
+        curation: document.curation ?? null,
+        curation_status: document.curation?.reviewStatus ?? null,
+        source_tiers: document.curation?.sourceTiers ?? [],
+        capture_completeness: document.curation?.captureCompleteness ?? null,
+        review_flags: document.curation?.reviewFlags ?? [],
+        capture_method: document.curation?.captureMethod ?? null,
+        source_document: document.curation?.sourceDocument ?? null,
+        related_sources: document.relatedSources ?? [],
+      },
+    }));
+
+    await requestJson(
+      config.qdrantUrl + '/collections/' + MISTRAL_QDRANT_COLLECTION + '/points?wait=true',
+      {
+        method: 'PUT',
+        headers: {
+          'api-key': config.qdrantKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ points }),
+      },
+    );
+
+    return {
+      indexed: true,
+      reason: 'qdrant_mistral_indexed',
+      chunks: chunks.length,
+      provider: 'qdrant_mistral',
+      transferStatus: 'complete',
+    };
+  }
 
   if (
     config.weaviateUrl &&
@@ -1018,6 +1125,64 @@ export async function searchFootballLexical(
     .slice(0, safeLimit);
 }
 
+async function searchMistralVectorCollection(
+  queryVector: number[],
+  limit: number,
+  config: VectorConfig,
+): Promise<FootballVectorMatch[]> {
+  if (!(config.qdrantUrl && config.qdrantKey)) return [];
+  const result = await requestJson<{
+    result?: {
+      points?: Array<{
+        id: string;
+        score: number;
+        payload?: Record<string, unknown>;
+      }>;
+    };
+  }>(config.qdrantUrl + '/collections/' + MISTRAL_QDRANT_COLLECTION + '/points/query', {
+    method: 'POST',
+    headers: {
+      'api-key': config.qdrantKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      query: queryVector,
+      limit,
+      filter: {
+        must: [
+          { key: 'curation_status', match: { value: 'approved_for_ingestion' } },
+          { key: 'embedding_model', match: { value: MISTRAL_EMBEDDING_MODEL } },
+        ],
+      },
+      with_payload: true,
+    }),
+  });
+
+  return (result.result?.points ?? []).map((point) => ({
+    chunk_id: point.id,
+    chunk_index: Number(point.payload?.chunk_index ?? 0),
+    content: String(point.payload?.text ?? point.payload?.content ?? ''),
+    language: typeof point.payload?.language === 'string' ? point.payload.language : null,
+    title_path: Array.isArray(point.payload?.title_path)
+      ? point.payload.title_path.map(String)
+      : typeof point.payload?.title === 'string'
+        ? [point.payload.title]
+        : null,
+    source_url: typeof point.payload?.source_url === 'string' ? point.payload.source_url : null,
+    curation_status: typeof point.payload?.curation_status === 'string'
+      ? point.payload.curation_status
+      : null,
+    source_tiers: Array.isArray(point.payload?.source_tiers)
+      ? point.payload.source_tiers.map(String)
+      : null,
+    capture_completeness: typeof point.payload?.capture_completeness === 'string'
+      ? point.payload.capture_completeness
+      : null,
+    score: Number(point.score),
+    source: 'qdrant_mistral' as const,
+  }));
+}
+
 async function searchCohereVectorCollection(
   queryVector: number[],
   limit: number,
@@ -1184,6 +1349,18 @@ export async function searchFootballVectors(
 ): Promise<FootballVectorMatch[]> {
   const config = getConfig();
   const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
+  let mistralQueryVector: number[] | null = null;
+  if (config.mistralKey) {
+    try {
+      [mistralQueryVector] = await embedMistral([query]);
+    } catch (error) {
+      console.error(
+        'Mistral vector retrieval failed.',
+        error instanceof Error ? error.message : 'Unknown Mistral error.',
+      );
+    }
+  }
+
   let cohereQueryVector: number[] | null = null;
   if (config.cohereKey) {
     try {
@@ -1225,6 +1402,10 @@ export async function searchFootballVectors(
   }
 
   const tasks: Promise<FootballVectorMatch[]>[] = [];
+
+  if (mistralQueryVector && config.qdrantUrl && config.qdrantKey) {
+    tasks.push(searchMistralVectorCollection(mistralQueryVector, safeLimit, config));
+  }
 
   if (cohereQueryVector && config.weaviateUrl && config.weaviateKey) {
     tasks.push(
