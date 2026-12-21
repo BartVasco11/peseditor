@@ -3,6 +3,8 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const sourceProviders = [
+  'tubealfred',
+  'youtube_transcript_api',
   'firecrawl',
   'jina',
   'tavily',
