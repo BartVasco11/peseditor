@@ -209,7 +209,11 @@ Supabase remains read-only. The Preview audit connection may be isolated in Neon
 
 ## Weaviate query capability status
 
-The current Weaviate cluster reports version 1.33.1; its GraphQL endpoint is disabled. REST object pagination is operational and is used to hydrate the Redis benchmark cache. Player/Staff source chunks are also written to Weaviate with their Jina vectors. However, the current Vercel RAG retrieval path does not yet query Weaviate; weaviateSearch readiness remains false. The app continues to retrieve from approved Qdrant/Pinecone/Neon FTS sources until a supported Weaviate gRPC query client or a cluster query capability is enabled. Indexing success is therefore reported as weaviate_indexed_search_pending, not as completed hybrid retrieval.
+The retrieval implementation now uses Weaviate REST near-vector search at `/v1/search/FootballKnowledgeIndex/near-vector`. When Cohere is configured, indexing and querying both use `embed-multilingual-v3.0`; the query is filtered by `embeddingModel` so vectors from different embedding spaces are never compared. The same Cohere query vector is reused for Qdrant and Weaviate. Jina is only the fallback when Cohere is not configured.
+
+A previous Preview validation recorded five approved Weaviate matches. The older environment inventory documented Weaviate 1.33.1 with GraphQL disabled; the live cluster version has not been independently re-read in the current session. The REST near-vector endpoint must be capability-checked against the deployed version (the code-review finding cites 1.39.8+). Do not treat configuration presence alone as proof of a healthy Weaviate query path.
+
+The RAG fusion now retains a bounded candidate set per provider, preserves provider identity for duplicate chunks, and includes the Cohere-backed Qdrant collection. This means approved Qdrant Cohere vectors and Neon FTS remain the operational retrieval fallback if Weaviate is unavailable or its REST query capability is unsupported. A failed Weaviate query does not suppress those results.
 
 ## Backblaze B2 object storage
 
