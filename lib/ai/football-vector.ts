@@ -1178,17 +1178,16 @@ export async function searchFootballVectors(
     );
   }
 
-  if (!config.jinaKey) return cohereMatches;
-
-  let queryVector: number[];
-  try {
-    [queryVector] = await embed([query], 'retrieval.query');
-  } catch (error) {
-    console.error(
-      'Jina vector retrieval failed.',
-      error instanceof Error ? error.message : 'Unknown Jina error.',
-    );
-    return cohereMatches;
+  let queryVector: number[] | null = null;
+  if (config.jinaKey) {
+    try {
+      [queryVector] = await embed([query], 'retrieval.query');
+    } catch (error) {
+      console.error(
+        'Jina vector retrieval failed.',
+        error instanceof Error ? error.message : 'Unknown Jina error.',
+      );
+    }
   }
 
   const tasks: Promise<FootballVectorMatch[]>[] = [];
@@ -1215,7 +1214,7 @@ export async function searchFootballVectors(
     }
   }
 
-  if (config.weaviateUrl && config.weaviateKey && !config.cohereKey) {
+  if (queryVector && config.weaviateUrl && config.weaviateKey && !config.cohereKey) {
     tasks.push(
       searchWeaviateVectorCollection(
         queryVector,
@@ -1226,7 +1225,7 @@ export async function searchFootballVectors(
     );
   }
 
-  if (config.qdrantUrl && config.qdrantKey) {
+  if (queryVector && config.qdrantUrl && config.qdrantKey) {
     tasks.push(
       requestJson<{
         result?: {
@@ -1301,7 +1300,7 @@ export async function searchFootballVectors(
     );
   }
 
-  if (config.pineconeHost && config.pineconeKey) {
+  if (queryVector && config.pineconeHost && config.pineconeKey) {
     tasks.push(
       requestJson<{
         matches?: Array<{
