@@ -92,7 +92,7 @@ function buildDocument(source: StagedLocalDocument): NormalizedFootballDocument 
     corpus: source.corpus,
     sourceKind: source.sourceKind,
     collectedAt: source.collectedAt,
-    relatedSources: [],
+    relatedSources: stringArray(source.relatedSources),
     curation: curated(source),
   });
 }
