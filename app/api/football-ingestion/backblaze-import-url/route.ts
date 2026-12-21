@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 import {
@@ -8,6 +9,16 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function hasValidLocalIngestionSecret(request: Request): boolean {
+  const expected = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
+  const authorization = request.headers.get('authorization') ?? '';
+  const provided = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
+  if (!expected || !provided) return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const providedBytes = Buffer.from(provided, 'utf8');
+  return expectedBytes.length === providedBytes.length && timingSafeEqual(expectedBytes, providedBytes);
+}
+
 export async function GET(request: Request) {
   if (process.env.VERCEL_ENV === 'production') {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
@@ -17,6 +28,9 @@ export async function GET(request: Request) {
       { error: 'local_ingestion_secret_not_configured' },
       { status: 503 },
     );
+  }
+  if (!hasValidLocalIngestionSecret(request)) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   const params = new URL(request.url).searchParams;
