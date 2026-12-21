@@ -99,7 +99,7 @@ function buildTranscriptDocument(
 
 function hasValidBatchSecret(request: Request, expected: string): boolean {
   const provided =
-    request.headers.get('authorization')?.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
+    request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
   if (!provided) return false;
   const expectedBytes = Buffer.from(expected, 'utf8');
   const providedBytes = Buffer.from(provided, 'utf8');
