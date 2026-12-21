@@ -338,3 +338,26 @@ test('rejects player entity records in unrelated corpora', () => {
     FootballDocumentValidationError,
   );
 });
+
+test('accepts TubeAlfred and YouTube caption transcript providers with approved curation', () => {
+  for (const sourceProvider of ['tubealfred', 'youtube_transcript_api'] as const) {
+    const document = normalizeFootballDocument({
+      ...validInput,
+      sourceProvider,
+      corpus: 'football_language',
+      sourceKind: 'youtube_video_transcript',
+      curation: {
+        reviewStatus: 'approved_for_ingestion',
+        verificationStatus: 'unverified_source_content',
+        reliability: 'low',
+        sourceTiers: ['primary_video_caption'],
+        captureMethod: 'YouTube public caption track',
+        captureCompleteness: 'caption_track_available_not_independently_verified',
+        reviewFlags: ['not_fact_checked'],
+      },
+    });
+    assert.equal(document.sourceProvider, sourceProvider);
+    assert.equal(document.curation?.reviewStatus, 'approved_for_ingestion');
+    assert.equal(document.verificationStatus, 'unverified_source_content');
+  }
+});
