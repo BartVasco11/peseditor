@@ -71,10 +71,14 @@ export function getFootballVectorReadiness() {
       config.jinaKey && config.pineconeHost && config.pineconeKey,
     ),
     weaviate: Boolean(
-      config.jinaKey && config.weaviateUrl && config.weaviateKey,
+      (config.jinaKey || config.cohereKey) &&
+        config.weaviateUrl &&
+        config.weaviateKey,
     ),
     weaviateSearch: Boolean(
-      config.jinaKey && config.weaviateUrl && config.weaviateKey,
+      (config.jinaKey || config.cohereKey) &&
+        config.weaviateUrl &&
+        config.weaviateKey,
     ),
   };
 }
@@ -225,6 +229,7 @@ async function upsertWeaviateChunk(
     content: string;
     chunkIndex: number;
     vector: number[];
+    embeddingModel: string;
   },
   document: NormalizedFootballDocument,
 ) {
@@ -245,6 +250,7 @@ async function upsertWeaviateChunk(
     sourceKind: document.sourceKind,
     language: document.language,
     chunkText: input.content,
+    embeddingModel: input.embeddingModel,
     contentHash: document.contentHash,
     sourceTiers: curation?.sourceTiers ?? [],
     reviewStatus: curation?.reviewStatus ?? 'pending_review',
@@ -318,6 +324,7 @@ async function indexWeaviateChunks(
     content: string;
     chunkIndex: number;
     vector: number[];
+    embeddingModel: string;
   }>,
   config: VectorConfig,
 ) {
@@ -349,12 +356,19 @@ async function indexWeaviateSourceDocument(
     return false;
   }
 
-  const vectors = await embed(chunks, 'retrieval.passage');
+  const useCohere = Boolean(config.cohereKey);
+  const vectors = useCohere
+    ? await embedCohere(chunks, 'retrieval.passage')
+    : await embed(chunks, 'retrieval.passage');
+  const embeddingModel = useCohere
+    ? COHERE_EMBEDDING_MODEL
+    : EMBEDDING_MODEL;
   const records = chunks.map((content, chunkIndex) => ({
     id: stableUuid(document.documentId + ':' + chunkIndex),
     content,
     chunkIndex,
     vector: vectors[chunkIndex],
+    embeddingModel,
   }));
   await indexWeaviateChunks(document, records, config);
   return true;
@@ -364,6 +378,47 @@ export async function indexFootballDocumentVectors(
   document: NormalizedFootballDocument,
 ) {
   const config = getConfig();
+
+  if (config.weaviateUrl && config.weaviateKey && config.cohereKey) {
+    const weaviateChunks = chunkFootballText(document.content);
+    if (weaviateChunks.length === 0) {
+      return {
+        indexed: false,
+        reason: 'empty_after_chunking' as const,
+        chunks: 0,
+      };
+    }
+
+    const vectors: number[][] = [];
+    for (
+      let start = 0;
+      start < weaviateChunks.length;
+      start += EMBEDDING_BATCH_SIZE
+    ) {
+      vectors.push(
+        ...(await embedCohere(
+          weaviateChunks.slice(start, start + EMBEDDING_BATCH_SIZE),
+          'retrieval.passage',
+        )),
+      );
+    }
+
+    const records = weaviateChunks.map((content, chunkIndex) => ({
+      id: stableUuid(document.documentId + ':' + chunkIndex),
+      content,
+      chunkIndex,
+      vector: vectors[chunkIndex],
+      embeddingModel: COHERE_EMBEDDING_MODEL,
+    }));
+
+    await indexWeaviateChunks(document, records, config);
+    return {
+      indexed: true,
+      reason: 'weaviate_cohere_indexed' as const,
+      chunks: weaviateChunks.length,
+    };
+  }
+
   const weaviateCorpus =
     !config.cohereKey &&
     (document.corpus === 'football_players' ||
@@ -1019,8 +1074,9 @@ async function searchWeaviateVectorCollection(
   queryVector: number[],
   limit: number,
   config: VectorConfig,
+  embeddingModel: string,
 ): Promise<FootballVectorMatch[]> {
-  if (!(config.jinaKey && config.weaviateUrl && config.weaviateKey)) return [];
+  if (!(config.weaviateUrl && config.weaviateKey)) return [];
 
   const response = await requestJson<{
     results?: Array<{
@@ -1033,6 +1089,7 @@ async function searchWeaviateVectorCollection(
         sourceTitle?: string;
         sourceUrl?: string;
         reviewStatus?: string;
+        embeddingModel?: string;
         sourceTiers?: string[];
         captureCompleteness?: string;
       };
@@ -1048,9 +1105,24 @@ async function searchWeaviateVectorCollection(
       vector: queryVector,
       limit,
       where: {
-        path: ['reviewStatus'],
-        operator: 'Equal',
-        valueText: 'approved_for_ingestion',
+        operator: 'And',
+        operands: [
+          {
+            path: ['recordType'],
+            operator: 'Equal',
+            valueText: 'source_chunk',
+          },
+          {
+            path: ['reviewStatus'],
+            operator: 'Equal',
+            valueText: 'approved_for_ingestion',
+          },
+          {
+            path: ['embeddingModel'],
+            operator: 'Equal',
+            valueText: embeddingModel,
+          },
+        ],
       },
       returnProperties: [
         'chunkId',
@@ -1121,8 +1193,37 @@ export async function searchFootballVectors(
 
   const tasks: Promise<FootballVectorMatch[]>[] = [];
 
-  if (config.weaviateUrl && config.weaviateKey) {
-    tasks.push(searchWeaviateVectorCollection(queryVector, safeLimit, config));
+  if (config.cohereKey && config.weaviateUrl && config.weaviateKey) {
+    try {
+      const [cohereQueryVector] = await embedCohere(
+        [query],
+        'retrieval.query',
+      );
+      tasks.push(
+        searchWeaviateVectorCollection(
+          cohereQueryVector,
+          safeLimit,
+          config,
+          COHERE_EMBEDDING_MODEL,
+        ),
+      );
+    } catch (error) {
+      console.error(
+        'Cohere Weaviate retrieval failed.',
+        error instanceof Error ? error.message : 'Unknown Cohere error.',
+      );
+    }
+  }
+
+  if (config.weaviateUrl && config.weaviateKey && !config.cohereKey) {
+    tasks.push(
+      searchWeaviateVectorCollection(
+        queryVector,
+        safeLimit,
+        config,
+        EMBEDDING_MODEL,
+      ),
+    );
   }
 
   if (config.qdrantUrl && config.qdrantKey) {
