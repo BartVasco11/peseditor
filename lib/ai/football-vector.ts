@@ -73,7 +73,9 @@ export function getFootballVectorReadiness() {
     weaviate: Boolean(
       config.jinaKey && config.weaviateUrl && config.weaviateKey,
     ),
-    weaviateSearch: false,
+    weaviateSearch: Boolean(
+      config.jinaKey && config.weaviateUrl && config.weaviateKey,
+    ),
   };
 }
 
@@ -1013,6 +1015,81 @@ async function searchCohereVectorCollection(
   }));
 }
 
+async function searchWeaviateVectorCollection(
+  queryVector: number[],
+  limit: number,
+  config: VectorConfig,
+): Promise<FootballVectorMatch[]> {
+  if (!(config.jinaKey && config.weaviateUrl && config.weaviateKey)) return [];
+
+  const response = await requestJson<{
+    results?: Array<{
+      id?: string;
+      properties?: {
+        chunkId?: string;
+        chunkIndex?: number;
+        chunkText?: string;
+        language?: string;
+        sourceTitle?: string;
+        sourceUrl?: string;
+        reviewStatus?: string;
+        sourceTiers?: string[];
+        captureCompleteness?: string;
+      };
+      metadata?: { distance?: number };
+    }>;
+  }>(config.weaviateUrl + '/v1/search/' + WEAVIATE_CLASS + '/near-vector', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + config.weaviateKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      vector: queryVector,
+      limit,
+      where: {
+        path: ['reviewStatus'],
+        operator: 'Equal',
+        valueText: 'approved_for_ingestion',
+      },
+      returnProperties: [
+        'chunkId',
+        'chunkIndex',
+        'chunkText',
+        'language',
+        'sourceTitle',
+        'sourceUrl',
+        'reviewStatus',
+        'sourceTiers',
+        'captureCompleteness',
+      ],
+      returnMetadata: ['distance'],
+    }),
+  });
+
+  return (response.results ?? []).flatMap((item) => {
+    const properties = item.properties ?? {};
+    const content = properties.chunkText?.trim();
+    const chunkId = properties.chunkId ?? item.id;
+    if (!content || !chunkId) return [];
+    const distance = Number(item.metadata?.distance ?? 1);
+    return [{
+      chunk_id: chunkId,
+      chunk_index: Number(properties.chunkIndex ?? 0),
+      content,
+      language: typeof properties.language === 'string' ? properties.language : null,
+      title_path: typeof properties.sourceTitle === 'string' ? [properties.sourceTitle] : null,
+      source_url: typeof properties.sourceUrl === 'string' ? properties.sourceUrl : null,
+      curation_status: typeof properties.reviewStatus === 'string' ? properties.reviewStatus : null,
+      source_tiers: Array.isArray(properties.sourceTiers) ? properties.sourceTiers.map(String) : null,
+      capture_completeness:
+        typeof properties.captureCompleteness === 'string' ? properties.captureCompleteness : null,
+      score: Number.isFinite(distance) ? 1 / (1 + Math.max(0, distance)) : 0,
+      source: 'weaviate' as const,
+    }];
+  });
+}
+
 export async function searchFootballVectors(
   query: string,
   limit = 5,
@@ -1043,6 +1120,10 @@ export async function searchFootballVectors(
   }
 
   const tasks: Promise<FootballVectorMatch[]>[] = [];
+
+  if (config.weaviateUrl && config.weaviateKey) {
+    tasks.push(searchWeaviateVectorCollection(queryVector, safeLimit, config));
+  }
 
   if (config.qdrantUrl && config.qdrantKey) {
     tasks.push(

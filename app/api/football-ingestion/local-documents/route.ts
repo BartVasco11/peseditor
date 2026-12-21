@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { ObjectId } from 'mongodb';
 import { NextResponse } from 'next/server';
 
@@ -12,6 +13,19 @@ import { recordFootballDocumentIngestionAudit } from '@/lib/ingestion/prisma-pos
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+function hasValidLocalIngestionSecret(request: Request): boolean {
+  const expected = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
+  const authorization = request.headers.get('authorization') ?? '';
+  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
+  if (!expected || !provided) return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const providedBytes = Buffer.from(provided, 'utf8');
+  return (
+    expectedBytes.length === providedBytes.length &&
+    timingSafeEqual(expectedBytes, providedBytes)
+  );
+}
 
 const COLLECTION_NAME = 'football_document_ingestion';
 const BATCH_SIZE = 4;
@@ -32,6 +46,7 @@ type StoredLocalDocument = {
   corpus: string;
   sourceKind: string;
   collectedAt: string;
+  relatedSources?: string[];
   curation?: Record<string, unknown>;
   rawRecord?: Record<string, unknown>;
   vectorIndex?: { indexed?: boolean; reason?: string | null; chunks?: number };
@@ -89,7 +104,7 @@ function buildLocalDocument(
     corpus: source.corpus,
     sourceKind: source.sourceKind,
     collectedAt: source.collectedAt,
-    relatedSources: [],
+    relatedSources: stringArray(source.relatedSources),
     curation: approveLocalCuration(source),
   });
 }
@@ -103,6 +118,9 @@ export async function GET(request: Request) {
       { error: 'local_ingestion_secret_not_configured' },
       { status: 503 },
     );
+  }
+  if (!hasValidLocalIngestionSecret(request)) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   try {
