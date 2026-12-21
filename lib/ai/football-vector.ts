@@ -29,7 +29,7 @@ export type FootballVectorMatch = {
   source_tiers: string[] | null;
   capture_completeness: string | null;
   score: number;
-  source: 'qdrant' | 'qdrant_cohere' | 'pinecone' | 'qdrant_lexical' | 'weaviate';
+  source: 'qdrant' | 'qdrant_game' | 'qdrant_cohere' | 'pinecone' | 'qdrant_lexical' | 'weaviate';
 };
 
 type VectorConfig = {
@@ -1296,6 +1296,81 @@ export async function searchFootballVectors(
               : null,
           score: Number(point.score),
           source: 'qdrant' as const,
+        })),
+      ),
+    );
+  }
+
+  if (queryVector && config.qdrantUrl && config.qdrantKey) {
+    tasks.push(
+      requestJson<{
+        result?: {
+          points?: Array<{
+            id: string;
+            score: number;
+            payload?: Record<string, unknown>;
+          }>;
+        };
+      }>(`${config.qdrantUrl}/collections/${QDRANT_GAME_KNOWLEDGE_COLLECTION}/points/query`, {
+        method: 'POST',
+        headers: {
+          'api-key': config.qdrantKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          query: queryVector,
+          limit: safeLimit,
+          filter: {
+            must: [
+              {
+                key: 'curation_status',
+                match: { value: 'approved_for_ingestion' },
+              },
+            ],
+          },
+          with_payload: true,
+        }),
+      }).then((result) =>
+        (result.result?.points ?? []).map((point) => ({
+          chunk_id: point.id,
+          chunk_index: Number(point.payload?.chunk_index ?? 0),
+          content: String(
+            point.payload?.text ??
+              point.payload?.content ??
+              point.payload?.full_text ??
+              '',
+          ),
+          language:
+            typeof point.payload?.language === 'string'
+              ? point.payload.language
+              : null,
+          title_path: Array.isArray(point.payload?.title_path)
+            ? point.payload.title_path.map(String)
+            : typeof point.payload?.title === 'string'
+              ? [point.payload.title]
+              : null,
+          source_url:
+            typeof point.payload?.source_url === 'string'
+              ? point.payload.source_url
+              : Array.isArray(point.payload?.source_urls) &&
+                  typeof point.payload.source_urls[0] === 'string'
+                ? point.payload.source_urls[0]
+                : typeof point.payload?.source_path === 'string'
+                  ? point.payload.source_path
+                  : null,
+          curation_status:
+            typeof point.payload?.curation_status === 'string'
+              ? point.payload.curation_status
+              : null,
+          source_tiers: Array.isArray(point.payload?.source_tiers)
+            ? point.payload.source_tiers.map(String)
+            : null,
+          capture_completeness:
+            typeof point.payload?.capture_completeness === 'string'
+              ? point.payload.capture_completeness
+              : null,
+          score: Number(point.score),
+          source: 'qdrant_game' as const,
         })),
       ),
     );
