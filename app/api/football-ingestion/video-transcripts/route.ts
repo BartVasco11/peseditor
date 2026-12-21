@@ -132,7 +132,7 @@ export async function GET(request: Request) {
     }
 
     const batch = Number(params.get('batch'));
-    const totalBatches = Math.ceil(pending.length / BATCH_SIZE);
+    const totalBatches = Math.ceil(allSources.length / BATCH_SIZE);
     const dryRun = params.get('dryRun') === '1';
     if (
       !Number.isInteger(batch) ||
@@ -149,10 +149,9 @@ export async function GET(request: Request) {
       );
     }
 
-    const selected = pending.slice(
-      (batch - 1) * BATCH_SIZE,
-      batch * BATCH_SIZE,
-    );
+    const selected = allSources
+      .slice((batch - 1) * BATCH_SIZE, batch * BATCH_SIZE)
+      .filter((source) => source.vectorIndex?.indexed !== true);
     if (dryRun) {
       return NextResponse.json({
         status: 'dry_run',
