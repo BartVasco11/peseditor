@@ -62,7 +62,10 @@ function textField(value: unknown): string | undefined {
 function curated(source: StagedLocalDocument): NonNullable<NormalizedFootballDocument['curation']> {
   const current = source.curation ?? {};
   return {
-    reviewStatus: 'approved_for_ingestion',
+    reviewStatus:
+      current.reviewStatus === 'approved_for_ingestion'
+        ? 'approved_for_ingestion'
+        : 'pending_review',
     verificationStatus: 'unverified_source_content',
     reliability: 'low',
     sourceParagraphs: [],
