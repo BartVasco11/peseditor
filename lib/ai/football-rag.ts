@@ -229,7 +229,7 @@ export async function searchFootballKnowledge(
   lexical.forEach((row, index) => add(row, 'neon_fts', index + 1));
   qdrantLexical.forEach((row, index) => add(row, 'qdrant_lexical', index + 1));
 
-  const vectorSources = ['qdrant_cohere', 'qdrant', 'qdrant_game', 'pinecone', 'weaviate'] as const;
+  const vectorSources = ['qdrant_mistral', 'qdrant_cohere', 'qdrant', 'qdrant_game', 'pinecone', 'weaviate'] as const;
   for (const source of vectorSources) {
     const ranked = vectors
       .filter((row) => row.source === source)
