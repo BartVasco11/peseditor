@@ -23,6 +23,10 @@ export async function GET(request: Request) {
   const objectKeyInput = params.get('objectKey') ?? '';
   const contentType = params.get('contentType') ?? 'application/octet-stream';
   const sha256 = params.get('sha256') ?? '';
+  const requestedExpiry = Number(params.get('expiresInSeconds') ?? 3600);
+  const expiresInSeconds = Number.isInteger(requestedExpiry)
+    ? Math.min(604800, Math.max(900, requestedExpiry))
+    : 3600;
   try {
     const objectKey = validateBackblazeObjectKey(objectKeyInput);
     if (
@@ -36,7 +40,7 @@ export async function GET(request: Request) {
       objectKey,
       contentType,
       sha256,
-      expiresInSeconds: 900,
+      expiresInSeconds,
     });
     return NextResponse.json({
       status: 'upload_authorized',
