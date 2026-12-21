@@ -166,7 +166,7 @@ async function upsertObject(
 export async function POST(request: NextRequest) {
   const expectedSecret = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
   const authorization = request.headers.get('authorization') ?? '';
-  const suppliedSecret = authorization.replace(/^Bearer\\s+/i, '');
+  const suppliedSecret = authorization.replace(/^Bearer\s+/i, '');
 
   if (!expectedSecret) {
     return NextResponse.json(
@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 });
   }
 
-  const baseUrl = (process.env.WEAVIATE_URL ?? '').replace(/\\/+$/, '');
+  const baseUrl = (process.env.WEAVIATE_URL ?? '').replace(/\/+$/, '');
   const apiKey = process.env.WEAVIATE_API_KEY ?? '';
   if (!baseUrl || !apiKey) {
     return NextResponse.json(
