@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 import { indexFootballDocumentVectors } from '@/lib/ai/football-vector';
@@ -15,6 +16,19 @@ import { createPresignedGetUrl, headBackblazeObject } from '@/lib/storage/backbl
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+function hasValidLocalIngestionSecret(request: Request): boolean {
+  const expected = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
+  const authorization = request.headers.get('authorization') ?? '';
+  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
+  if (!expected || !provided) return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const providedBytes = Buffer.from(provided, 'utf8');
+  return (
+    expectedBytes.length === providedBytes.length &&
+    timingSafeEqual(expectedBytes, providedBytes)
+  );
+}
 
 const BATCH_SIZE = 4;
 
@@ -92,6 +106,9 @@ export async function GET(request: Request) {
       { error: 'local_ingestion_secret_not_configured' },
       { status: 503 },
     );
+  }
+  if (!hasValidLocalIngestionSecret(request)) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   const params = new URL(request.url).searchParams;
