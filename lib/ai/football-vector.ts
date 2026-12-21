@@ -1007,29 +1007,15 @@ export async function searchFootballLexical(
   for (const match of settled.flatMap((result) =>
     result.status === 'fulfilled' ? result.value : [],
   )) {
-    // Keep provider identity in the key so identical chunks retrieved from
-    // Qdrant, Cohere, Pinecone, and Weaviate can all contribute to RRF.
-    const key = match.source + ':' + match.chunk_id;
-    const previous = unique.get(key);
+    const previous = unique.get(match.chunk_id);
     if (!previous || match.score > previous.score) {
-      unique.set(key, match);
+      unique.set(match.chunk_id, match);
     }
   }
 
-  // Preserve a bounded candidate set from every provider. A single provider
-  // must not consume the global limit before reciprocal-rank fusion runs.
-  const bySource = new Map<FootballVectorMatch['source'], FootballVectorMatch[]>();
-  for (const match of unique.values()) {
-    const matches = bySource.get(match.source) ?? [];
-    matches.push(match);
-    bySource.set(match.source, matches);
-  }
-
-  return [...bySource.values()].flatMap((matches) =>
-    matches
-      .sort((left, right) => right.score - left.score)
-      .slice(0, safeLimit),
-  );
+  return [...unique.values()]
+    .sort((left, right) => right.score - left.score)
+    .slice(0, safeLimit);
 }
 
 async function searchCohereVectorCollection(
@@ -1489,7 +1475,29 @@ export async function searchFootballVectors(
     )
     .flatMap((result) => result.value);
 
-  return [...jinaMatches, ...cohereMatches]
-    .sort((left, right) => right.score - left.score)
-    .slice(0, safeLimit);
+  const unique = new Map<string, FootballVectorMatch>();
+  for (const match of [...jinaMatches, ...cohereMatches]) {
+    // Preserve the provider identity so matching chunks from different
+    // vector stores can each contribute to reciprocal-rank fusion.
+    const key = match.source + ':' + match.chunk_id;
+    const previous = unique.get(key);
+    if (!previous || match.score > previous.score) {
+      unique.set(key, match);
+    }
+  }
+
+  // Bound candidates per provider, not globally. This prevents a single
+  // provider from crowding out the other providers before RRF.
+  const bySource = new Map<FootballVectorMatch['source'], FootballVectorMatch[]>();
+  for (const match of unique.values()) {
+    const matches = bySource.get(match.source) ?? [];
+    matches.push(match);
+    bySource.set(match.source, matches);
+  }
+
+  return [...bySource.values()].flatMap((matches) =>
+    matches
+      .sort((left, right) => right.score - left.score)
+      .slice(0, safeLimit),
+  );
 }
