@@ -71,7 +71,7 @@ function curated(source: StagedLocalDocument): NonNullable<NormalizedFootballDoc
 function buildDocument(source: StagedLocalDocument): NormalizedFootballDocument {
   return normalizeFootballDocument({
     sourceUrl: source.sourceUrl,
-    sourceProvider: 'manual',
+    sourceProvider: source.sourceProvider || 'manual',
     title: source.title,
     content: source.content,
     language: source.language,
