@@ -1022,81 +1022,68 @@ async function searchWeaviateVectorCollection(
 ): Promise<FootballVectorMatch[]> {
   if (!(config.jinaKey && config.weaviateUrl && config.weaviateKey)) return [];
 
-  const query = `{
-    Get {
-      ${WEAVIATE_CLASS}(
-        nearVector: { vector: [${queryVector.join(',')}] }
-        limit: ${limit}
-        where: {
-          path: ["reviewStatus"]
-          operator: Equal
-          valueText: "approved_for_ingestion"
-        }
-      ) {
-        chunkId
-        chunkIndex
-        chunkText
-        language
-        sourceTitle
-        sourceUrl
-        reviewStatus
-        sourceTiers
-        captureCompleteness
-        _additional { id distance }
-      }
-    }
-  }`;
-
   const response = await requestJson<{
-    data?: {
-      Get?: {
-        FootballKnowledgeIndex?: Array<{
-          chunkId?: string;
-          chunkIndex?: number;
-          chunkText?: string;
-          language?: string;
-          sourceTitle?: string;
-          sourceUrl?: string;
-          reviewStatus?: string;
-          sourceTiers?: string[];
-          captureCompleteness?: string;
-          _additional?: { id?: string; distance?: number };
-        }>;
+    results?: Array<{
+      id?: string;
+      properties?: {
+        chunkId?: string;
+        chunkIndex?: number;
+        chunkText?: string;
+        language?: string;
+        sourceTitle?: string;
+        sourceUrl?: string;
+        reviewStatus?: string;
+        sourceTiers?: string[];
+        captureCompleteness?: string;
       };
-    };
-    errors?: Array<{ message?: string }>;
-  }>(config.weaviateUrl + '/v1/graphql', {
+      metadata?: { distance?: number };
+    }>;
+  }>(config.weaviateUrl + '/v1/search/' + WEAVIATE_CLASS + '/near-vector', {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + config.weaviateKey,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ query }),
+    body: JSON.stringify({
+      vector: queryVector,
+      limit,
+      where: {
+        path: ['reviewStatus'],
+        operator: 'Equal',
+        valueText: 'approved_for_ingestion',
+      },
+      returnProperties: [
+        'chunkId',
+        'chunkIndex',
+        'chunkText',
+        'language',
+        'sourceTitle',
+        'sourceUrl',
+        'reviewStatus',
+        'sourceTiers',
+        'captureCompleteness',
+      ],
+      returnMetadata: ['distance'],
+    }),
   });
 
-  if (response.errors?.length) {
-    throw new Error(
-      'Weaviate GraphQL retrieval failed: ' +
-        (response.errors[0]?.message ?? 'unknown GraphQL error'),
-    );
-  }
-
-  return (response.data?.Get?.FootballKnowledgeIndex ?? []).flatMap((item) => {
-    const content = item.chunkText?.trim();
-    const chunkId = item.chunkId ?? item._additional?.id;
+  return (response.results ?? []).flatMap((item) => {
+    const properties = item.properties ?? {};
+    const content = properties.chunkText?.trim();
+    const chunkId = properties.chunkId ?? item.id;
     if (!content || !chunkId) return [];
-    const distance = Number(item._additional?.distance ?? 1);
+    const distance = Number(item.metadata?.distance ?? 1);
     return [{
       chunk_id: chunkId,
-      chunk_index: Number(item.chunkIndex ?? 0),
+      chunk_index: Number(properties.chunkIndex ?? 0),
       content,
-      language: typeof item.language === 'string' ? item.language : null,
-      title_path: typeof item.sourceTitle === 'string' ? [item.sourceTitle] : null,
-      source_url: typeof item.sourceUrl === 'string' ? item.sourceUrl : null,
-      curation_status: typeof item.reviewStatus === 'string' ? item.reviewStatus : null,
-      source_tiers: Array.isArray(item.sourceTiers) ? item.sourceTiers.map(String) : null,
+      language: typeof properties.language === 'string' ? properties.language : null,
+      title_path: typeof properties.sourceTitle === 'string' ? [properties.sourceTitle] : null,
+      source_url: typeof properties.sourceUrl === 'string' ? properties.sourceUrl : null,
+      curation_status: typeof properties.reviewStatus === 'string' ? properties.reviewStatus : null,
+      source_tiers: Array.isArray(properties.sourceTiers) ? properties.sourceTiers.map(String) : null,
       capture_completeness:
-        typeof item.captureCompleteness === 'string' ? item.captureCompleteness : null,
+        typeof properties.captureCompleteness === 'string' ? properties.captureCompleteness : null,
       score: Number.isFinite(distance) ? 1 / (1 + Math.max(0, distance)) : 0,
       source: 'weaviate' as const,
     }];
