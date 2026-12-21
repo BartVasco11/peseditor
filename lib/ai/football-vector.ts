@@ -1019,12 +1019,11 @@ export async function searchFootballLexical(
 }
 
 async function searchCohereVectorCollection(
-  query: string,
+  queryVector: number[],
   limit: number,
   config: VectorConfig,
 ): Promise<FootballVectorMatch[]> {
-  if (!(config.cohereKey && config.qdrantUrl && config.qdrantKey)) return [];
-  const [queryVector] = await embedCohere([query], 'retrieval.query');
+  if (!(config.qdrantUrl && config.qdrantKey)) return [];
   const result = await requestJson<{
     result?: {
       points?: Array<{
@@ -1185,14 +1184,32 @@ export async function searchFootballVectors(
 ): Promise<FootballVectorMatch[]> {
   const config = getConfig();
   const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
+  let cohereQueryVector: number[] | null = null;
+  if (config.cohereKey) {
+    try {
+      [cohereQueryVector] = await embedCohere([query], 'retrieval.query');
+    } catch (error) {
+      console.error(
+        'Cohere vector retrieval failed.',
+        error instanceof Error ? error.message : 'Unknown Cohere error.',
+      );
+    }
+  }
+
   let cohereMatches: FootballVectorMatch[] = [];
-  try {
-    cohereMatches = await searchCohereVectorCollection(query, safeLimit, config);
-  } catch (error) {
-    console.error(
-      'Cohere vector retrieval failed.',
-      error instanceof Error ? error.message : 'Unknown Cohere error.',
-    );
+  if (cohereQueryVector && config.qdrantUrl && config.qdrantKey) {
+    try {
+      cohereMatches = await searchCohereVectorCollection(
+        cohereQueryVector,
+        safeLimit,
+        config,
+      );
+    } catch (error) {
+      console.error(
+        'Cohere Qdrant retrieval failed.',
+        error instanceof Error ? error.message : 'Unknown Cohere Qdrant error.',
+      );
+    }
   }
 
   let queryVector: number[] | null = null;
@@ -1209,26 +1226,15 @@ export async function searchFootballVectors(
 
   const tasks: Promise<FootballVectorMatch[]>[] = [];
 
-  if (config.cohereKey && config.weaviateUrl && config.weaviateKey) {
-    try {
-      const [cohereQueryVector] = await embedCohere(
-        [query],
-        'retrieval.query',
-      );
-      tasks.push(
-        searchWeaviateVectorCollection(
-          cohereQueryVector,
-          safeLimit,
-          config,
-          COHERE_EMBEDDING_MODEL,
-        ),
-      );
-    } catch (error) {
-      console.error(
-        'Cohere Weaviate retrieval failed.',
-        error instanceof Error ? error.message : 'Unknown Cohere error.',
-      );
-    }
+  if (cohereQueryVector && config.weaviateUrl && config.weaviateKey) {
+    tasks.push(
+      searchWeaviateVectorCollection(
+        cohereQueryVector,
+        safeLimit,
+        config,
+        COHERE_EMBEDDING_MODEL,
+      ),
+    );
   }
 
   if (queryVector && config.weaviateUrl && config.weaviateKey && !config.cohereKey) {
