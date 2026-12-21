@@ -96,6 +96,7 @@ export async function GET(request: Request) {
 
   const params = new URL(request.url).searchParams;
   const objectKey = params.get('objectKey') ?? '';
+  const archiveKey = params.get('archiveKey') ?? '';
   const batch = Number(params.get('batch'));
   const dryRun = params.get('dryRun') === '1';
 
@@ -152,6 +153,8 @@ export async function GET(request: Request) {
       });
     }
 
+    const db = await getPESMongoDb();
+    const collection = db.collection('football_document_ingestion');
     const results = [];
     for (const source of selected) {
       const document = buildDocument(source);
@@ -166,6 +169,19 @@ export async function GET(request: Request) {
       } catch {
         vectorIndex = { indexed: false, reason: 'vector_provider_error', chunks: 0 };
       }
+      await collection.updateOne(
+        { documentId: persisted.documentId },
+        {
+          $set: {
+            rawRecord: {
+              ...(source.rawRecord ?? {}),
+              ...(archiveKey ? { backblazeArchiveKey: archiveKey } : {}),
+            },
+            vectorIndex,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      );
       let audit = { recorded: false, reason: 'audit_not_attempted' as string | null };
       try {
         const auditResult = await recordFootballDocumentIngestionAudit({
