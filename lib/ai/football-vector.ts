@@ -1007,15 +1007,29 @@ export async function searchFootballLexical(
   for (const match of settled.flatMap((result) =>
     result.status === 'fulfilled' ? result.value : [],
   )) {
-    const previous = unique.get(match.chunk_id);
+    // Keep provider identity in the key so identical chunks retrieved from
+    // Qdrant, Cohere, Pinecone, and Weaviate can all contribute to RRF.
+    const key = match.source + ':' + match.chunk_id;
+    const previous = unique.get(key);
     if (!previous || match.score > previous.score) {
-      unique.set(match.chunk_id, match);
+      unique.set(key, match);
     }
   }
 
-  return [...unique.values()]
-    .sort((left, right) => right.score - left.score)
-    .slice(0, safeLimit);
+  // Preserve a bounded candidate set from every provider. A single provider
+  // must not consume the global limit before reciprocal-rank fusion runs.
+  const bySource = new Map<FootballVectorMatch['source'], FootballVectorMatch[]>();
+  for (const match of unique.values()) {
+    const matches = bySource.get(match.source) ?? [];
+    matches.push(match);
+    bySource.set(match.source, matches);
+  }
+
+  return [...bySource.values()].flatMap((matches) =>
+    matches
+      .sort((left, right) => right.score - left.score)
+      .slice(0, safeLimit),
+  );
 }
 
 async function searchCohereVectorCollection(
