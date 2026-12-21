@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { ObjectId } from 'mongodb';
 import { NextResponse } from 'next/server';
 
@@ -56,7 +57,10 @@ function approveTranscriptCuration(
   ]);
 
   return {
-    reviewStatus: 'approved_for_ingestion',
+    reviewStatus:
+      curation.reviewStatus === 'approved_for_ingestion'
+        ? 'approved_for_ingestion'
+        : 'pending_review',
     verificationStatus: 'unverified_source_content',
     reliability: 'low',
     sourceParagraphs: [],
@@ -93,15 +97,41 @@ function buildTranscriptDocument(
   });
 }
 
+function hasValidBatchSecret(request: Request, expected: string): boolean {
+  const provided =
+    request.headers.get('authorization')?.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
+  if (!provided) return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const providedBytes = Buffer.from(provided, 'utf8');
+  return (
+    expectedBytes.length === providedBytes.length &&
+    timingSafeEqual(expectedBytes, providedBytes)
+  );
+}
+
 export async function GET(request: Request) {
   if (process.env.VERCEL_ENV === 'production') {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
-  if (!process.env.GLAVISTED_INDEX_SECRET) {
+  if (process.env.FOOTBALL_INGESTION_ENABLED !== 'true') {
+    return NextResponse.json(
+      { error: 'football_ingestion_disabled' },
+      { status: 503 },
+    );
+  }
+  const expectedSecret =
+    process.env.FOOTBALL_INGESTION_BATCH_SECRET ??
+    process.env.PES_LOCAL_INGESTION_SECRET ??
+    process.env.GLAVISTED_INDEX_SECRET ??
+    '';
+  if (!expectedSecret) {
     return NextResponse.json(
       { error: 'preview_ingestion_secret_not_configured' },
       { status: 503 },
     );
+  }
+  if (!hasValidBatchSecret(request, expectedSecret)) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   try {
