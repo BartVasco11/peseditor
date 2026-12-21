@@ -46,6 +46,7 @@ type StoredLocalDocument = {
   corpus: string;
   sourceKind: string;
   collectedAt: string;
+  relatedSources?: string[];
   curation?: Record<string, unknown>;
   rawRecord?: Record<string, unknown>;
   vectorIndex?: { indexed?: boolean; reason?: string | null; chunks?: number };
@@ -103,7 +104,7 @@ function buildLocalDocument(
     corpus: source.corpus,
     sourceKind: source.sourceKind,
     collectedAt: source.collectedAt,
-    relatedSources: [],
+    relatedSources: stringArray(source.relatedSources),
     curation: approveLocalCuration(source),
   });
 }
