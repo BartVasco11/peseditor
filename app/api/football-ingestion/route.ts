@@ -4,8 +4,8 @@ import {
   normalizeFootballDocument,
   type NormalizedFootballDocument,
 } from '@/lib/ingestion/football-document';
-import { indexFootballDocumentVectors } from '@/lib/ai/football-vector';
-import { persistFootballDocument } from '@/lib/ingestion/mongodb';
+import { indexFootballDocumentVectors, type FootballVectorIndexResult } from '@/lib/ai/football-vector';
+import { persistFootballDocument, updateFootballDocumentVectorIndex } from '@/lib/ingestion/mongodb';
 import { recordFootballDocumentIngestionAudit } from '@/lib/ingestion/prisma-postgres-audit';
 import { NextResponse } from 'next/server';
 
@@ -72,11 +72,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await persistFootballDocument(document);
-    let vectorIndex: {
-      indexed: boolean;
-      reason: string | null;
-      chunks: number;
-    } = {
+    let vectorIndex: FootballVectorIndexResult = {
       indexed: false,
       reason: 'indexing_not_attempted',
       chunks: 0,
@@ -95,7 +91,17 @@ export async function POST(request: Request) {
         indexed: false,
         reason: 'vector_provider_error',
         chunks: 0,
+        provider: 'none',
+        transferStatus: 'pending',
       };
+    }
+
+    let vectorIndexPersisted = false;
+    try {
+      await updateFootballDocumentVectorIndex(result.documentId, vectorIndex);
+      vectorIndexPersisted = true;
+    } catch {
+      console.error('Football document vector index status persistence failed.');
     }
 
     let prismaAudit: {
@@ -144,6 +150,7 @@ export async function POST(request: Request) {
         documentId: result.documentId,
         contentHash: result.contentHash,
         vectorIndex,
+        vectorIndexPersisted,
         prismaAudit,
       },
       { status: result.inserted ? 201 : 200 },
