@@ -134,6 +134,13 @@ async function searchLexical(
   return rows;
 }
 
+function sourceTierMultiplier(sourceTiers: string[] | null) {
+  const tiers = new Set((sourceTiers ?? []).map((tier) => tier.toLowerCase()));
+  if (tiers.has('primary_reference')) return 1.2;
+  if (tiers.has('secondary_reference')) return 0.9;
+  return 1;
+}
+
 function contentKey(content: string) {
   return content.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
@@ -195,7 +202,7 @@ export async function searchFootballKnowledge(
   ) => {
     const key = contentKey(row.content) || `${source}:${row.chunk_id}`;
     const existing = fused.get(key);
-    const contribution = 1 / (60 + rank);
+    const contribution = sourceTierMultiplier(row.source_tiers) / (60 + rank);
 
     if (existing) {
       existing.fusionScore += contribution;
