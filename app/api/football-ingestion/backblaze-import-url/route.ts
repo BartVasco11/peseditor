@@ -1,0 +1,57 @@
+import { NextResponse } from 'next/server';
+
+import {
+  createPresignedPutUrl,
+  validateBackblazeObjectKey,
+} from '@/lib/storage/backblaze-b2';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  if (process.env.VERCEL_ENV === 'production') {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
+  if (!process.env.PES_LOCAL_INGESTION_SECRET) {
+    return NextResponse.json(
+      { error: 'local_ingestion_secret_not_configured' },
+      { status: 503 },
+    );
+  }
+
+  const params = new URL(request.url).searchParams;
+  const objectKeyInput = params.get('objectKey') ?? '';
+  const contentType = params.get('contentType') ?? 'application/octet-stream';
+  const sha256 = params.get('sha256') ?? '';
+  try {
+    const objectKey = validateBackblazeObjectKey(objectKeyInput);
+    if (
+      !objectKey.startsWith('pes-cerebro/source-archives/') &&
+      !objectKey.startsWith('pes-cerebro/source-documents/') &&
+      !objectKey.startsWith('pes-cerebro/source-assets/')
+    ) {
+      return NextResponse.json({ error: 'object_key_prefix_not_allowed' }, { status: 400 });
+    }
+    const upload = createPresignedPutUrl({
+      objectKey,
+      contentType,
+      sha256,
+      expiresInSeconds: 900,
+    });
+    return NextResponse.json({
+      status: 'upload_authorized',
+      objectKey,
+      uploadUrl: upload.url,
+      requiredHeaders: upload.requiredHeaders,
+      expiresInSeconds: upload.expiresInSeconds,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: 'backblaze_import_url_failed',
+        message: error instanceof Error ? error.message.slice(0, 300) : 'unknown',
+      },
+      { status: 400 },
+    );
+  }
+}
