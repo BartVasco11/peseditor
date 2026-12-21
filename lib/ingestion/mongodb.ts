@@ -3,6 +3,7 @@ import 'server-only';
 import { MongoClient, type Collection, type Db } from 'mongodb';
 
 import type { NormalizedFootballDocument } from './football-document';
+import type { FootballVectorIndexResult } from '../ai/football-vector';
 import {
   upsertFootballDocument,
   type FootballDocumentCollection,
@@ -148,4 +149,15 @@ export async function persistFootballDocument(
   };
 
   return upsertFootballDocument(storeCollection, document);
+}
+
+export async function updateFootballDocumentVectorIndex(
+  documentId: string,
+  vectorIndex: FootballVectorIndexResult,
+) {
+  const db = await getPESMongoDb();
+  await db.collection(COLLECTION_NAME).updateOne(
+    { documentId },
+    { $set: { vectorIndex, updatedAt: new Date().toISOString() } },
+  );
 }
