@@ -28,7 +28,9 @@ function createDeferred<T>() {
 function waitForAbort(signal: AbortSignal | null | undefined) {
   return new Promise<Response>((_resolve, reject) => {
     if (!signal) {
-      reject(new Error('Expected the provider request to receive an abort signal.'));
+      reject(
+        new Error('Expected the provider request to receive an abort signal.'),
+      );
       return;
     }
 
@@ -70,11 +72,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 
   if (originalTimeoutDescriptor) {
-    Object.defineProperty(
-      AbortSignal,
-      'timeout',
-      originalTimeoutDescriptor,
-    );
+    Object.defineProperty(AbortSignal, 'timeout', originalTimeoutDescriptor);
   }
 
   if (originalCloudflareAccountId === undefined) {
@@ -114,6 +112,10 @@ test('falls back to Pollinations when the Cloudflare request times out', async (
   const generation = pollinationsImageModel.doGenerate({
     prompt: 'test image',
     n: 1,
+    size: undefined,
+    aspectRatio: undefined,
+    seed: undefined,
+    providerOptions: {},
   });
 
   await cloudflareStarted.promise;
@@ -126,7 +128,7 @@ test('falls back to Pollinations when the Cloudflare request times out', async (
   assert.equal(fetchCalls, 2);
   assert.deepEqual(context.timeoutDurations, [20_000, 45_000]);
   assert.equal(result.response.modelId, 'sana');
-  assert.deepEqual(Array.from(result.images[0]), [1, 2, 3]);
+  assert.deepEqual(Array.from(result.images[0] as Uint8Array), [1, 2, 3]);
 });
 
 test('rejects when the Pollinations fallback request times out', async () => {
@@ -144,6 +146,10 @@ test('rejects when the Pollinations fallback request times out', async () => {
   const generation = pollinationsImageModel.doGenerate({
     prompt: 'test image',
     n: 1,
+    size: undefined,
+    aspectRatio: undefined,
+    seed: undefined,
+    providerOptions: {},
   });
 
   await pollinationsStarted.promise;
@@ -151,7 +157,7 @@ test('rejects when the Pollinations fallback request times out', async () => {
     new DOMException('The operation timed out', 'TimeoutError'),
   );
 
-  await assert.rejects(generation, /timed out/i);
+  await assert.rejects(async () => await generation, /timed out/i);
   assert.deepEqual(context.timeoutDurations, [45_000]);
 });
 
@@ -173,13 +179,17 @@ test('does not invoke Pollinations when the caller aborts the Cloudflare request
   const generation = pollinationsImageModel.doGenerate({
     prompt: 'test image',
     n: 1,
+    size: undefined,
+    aspectRatio: undefined,
+    seed: undefined,
+    providerOptions: {},
     abortSignal: callerController.signal,
   });
 
   await cloudflareStarted.promise;
   callerController.abort(new DOMException('Request cancelled', 'AbortError'));
 
-  await assert.rejects(generation, /cancelled/i);
+  await assert.rejects(async () => await generation, /cancelled/i);
   assert.equal(fetchCalls, 1);
   assert.deepEqual(context.timeoutDurations, [20_000]);
 });

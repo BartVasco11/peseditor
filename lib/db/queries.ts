@@ -33,14 +33,16 @@ import { generateUUID } from '../utils';
 import { generateHashedPassword } from './utils';
 import type { VisibilityType } from '@/components/visibility-selector';
 import { ChatSDKError } from '../errors';
+import * as mongoQueries from './mongo-queries';
 
 // Optionally, if not using email/pass login, you can
 // use the Drizzle adapter for Auth.js / NextAuth
 // https://authjs.dev/reference/adapter/drizzle
 
-// biome-ignore lint: Forbidden non-null assertion.
 const databaseUrl =
-  process.env.PES_APP_DATABASE_URL ??
+  (process.env.VERCEL_ENV === 'preview'
+    ? (process.env.PES_APP_DATABASE_URL ?? process.env.PES_PRISMA_DATABASE_URL)
+    : process.env.PES_APP_DATABASE_URL) ??
   (process.env.NODE_ENV !== 'production'
     ? process.env.POSTGRES_URL
     : undefined);
@@ -51,8 +53,13 @@ if (!databaseUrl) {
 
 const client = postgres(databaseUrl);
 const db = drizzle(client);
+const useMongoPreview =
+  process.env.VERCEL_ENV === 'preview' &&
+  Boolean(process.env.MONGODB_URI) &&
+  process.env.PES_USE_MONGO_APP_DB !== 'false';
 
 export async function getUser(email: string): Promise<Array<User>> {
+  if (useMongoPreview) return mongoQueries.getUser(email);
   try {
     return await db.select().from(user).where(eq(user.email, email));
   } catch (error) {
@@ -64,6 +71,7 @@ export async function getUser(email: string): Promise<Array<User>> {
 }
 
 export async function createUser(email: string, password: string) {
+  if (useMongoPreview) return mongoQueries.createUser(email, password);
   const hashedPassword = generateHashedPassword(password);
 
   try {
@@ -74,6 +82,7 @@ export async function createUser(email: string, password: string) {
 }
 
 export async function createGuestUser() {
+  if (useMongoPreview) return mongoQueries.createGuestUser();
   const email = `guest-${Date.now()}`;
   const password = generateHashedPassword(generateUUID());
 
@@ -106,6 +115,8 @@ export async function saveChat({
   title: string;
   visibility: VisibilityType;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.saveChat({ id, userId, title, visibility });
   try {
     return await db.insert(chat).values({
       id,
@@ -120,6 +131,7 @@ export async function saveChat({
 }
 
 export async function deleteChatById({ id }: { id: string }) {
+  if (useMongoPreview) return mongoQueries.deleteChatById({ id });
   try {
     await db.delete(vote).where(eq(vote.chatId, id));
     await db.delete(message).where(eq(message.chatId, id));
@@ -149,6 +161,13 @@ export async function getChatsByUserId({
   startingAfter: string | null;
   endingBefore: string | null;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.getChatsByUserId({
+      id,
+      limit,
+      startingAfter,
+      endingBefore,
+    });
   try {
     const extendedLimit = limit + 1;
 
@@ -215,6 +234,7 @@ export async function getChatsByUserId({
 }
 
 export async function getChatById({ id }: { id: string }) {
+  if (useMongoPreview) return mongoQueries.getChatById({ id });
   try {
     const [selectedChat] = await db.select().from(chat).where(eq(chat.id, id));
     return selectedChat;
@@ -228,6 +248,7 @@ export async function saveMessages({
 }: {
   messages: Array<DBMessage>;
 }) {
+  if (useMongoPreview) return mongoQueries.saveMessages({ messages });
   try {
     return await db.insert(message).values(messages);
   } catch (error) {
@@ -252,6 +273,7 @@ export async function saveMessages({
 }
 
 export async function getMessagesByChatId({ id }: { id: string }) {
+  if (useMongoPreview) return mongoQueries.getMessagesByChatId({ id });
   try {
     return await db
       .select()
@@ -275,6 +297,8 @@ export async function voteMessage({
   messageId: string;
   type: 'up' | 'down';
 }) {
+  if (useMongoPreview)
+    return mongoQueries.voteMessage({ chatId, messageId, type });
   try {
     const [existingVote] = await db
       .select()
@@ -298,6 +322,7 @@ export async function voteMessage({
 }
 
 export async function getVotesByChatId({ id }: { id: string }) {
+  if (useMongoPreview) return mongoQueries.getVotesByChatId({ id });
   try {
     return await db.select().from(vote).where(eq(vote.chatId, id));
   } catch (error) {
@@ -321,6 +346,8 @@ export async function saveDocument({
   content: string;
   userId: string;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.saveDocument({ id, title, kind, content, userId });
   try {
     return await db
       .insert(document)
@@ -339,6 +366,7 @@ export async function saveDocument({
 }
 
 export async function getDocumentsById({ id }: { id: string }) {
+  if (useMongoPreview) return mongoQueries.getDocumentsById({ id });
   try {
     const documents = await db
       .select()
@@ -355,7 +383,18 @@ export async function getDocumentsById({ id }: { id: string }) {
   }
 }
 
-export async function getDocumentById({ id }: { id: string }) {
+export async function getDocumentById({ id }: { id: string }): Promise<
+  | {
+      id: string;
+      createdAt: Date;
+      title: string;
+      content: string | null;
+      kind: ArtifactKind;
+      userId: string;
+    }
+  | undefined
+> {
+  if (useMongoPreview) return mongoQueries.getDocumentById({ id });
   try {
     const [selectedDocument] = await db
       .select()
@@ -379,6 +418,8 @@ export async function deleteDocumentsByIdAfterTimestamp({
   id: string;
   timestamp: Date;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.deleteDocumentsByIdAfterTimestamp({ id, timestamp });
   try {
     await db
       .delete(suggestion)
@@ -406,6 +447,7 @@ export async function saveSuggestions({
 }: {
   suggestions: Array<Suggestion>;
 }) {
+  if (useMongoPreview) return mongoQueries.saveSuggestions({ suggestions });
   try {
     return await db.insert(suggestion).values(suggestions);
   } catch (error) {
@@ -421,6 +463,8 @@ export async function getSuggestionsByDocumentId({
 }: {
   documentId: string;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.getSuggestionsByDocumentId({ documentId });
   try {
     return await db
       .select()
@@ -435,6 +479,7 @@ export async function getSuggestionsByDocumentId({
 }
 
 export async function getMessageById({ id }: { id: string }) {
+  if (useMongoPreview) return mongoQueries.getMessageById({ id });
   try {
     return await db.select().from(message).where(eq(message.id, id));
   } catch (error) {
@@ -452,6 +497,11 @@ export async function deleteMessagesByChatIdAfterTimestamp({
   messageId: string;
   userId: string;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.deleteMessagesByChatIdAfterTimestamp({
+      messageId,
+      userId,
+    });
   try {
     return await db.transaction(async (tx) => {
       // Resolve the selected message and lock its owning chat in one query.
@@ -526,6 +576,8 @@ export async function updateChatVisiblityById({
   visibility: 'private' | 'public';
   userId: string;
 }) {
+  if (useMongoPreview)
+    return mongoQueries.updateChatVisiblityById({ chatId, visibility, userId });
   try {
     const [updatedChat] = await db
       .update(chat)
@@ -553,6 +605,8 @@ export async function getMessageCountByUserId({
   id,
   differenceInHours,
 }: { id: string; differenceInHours: number }) {
+  if (useMongoPreview)
+    return mongoQueries.getMessageCountByUserId({ id, differenceInHours });
   try {
     const twentyFourHoursAgo = new Date(
       Date.now() - differenceInHours * 60 * 60 * 1000,
@@ -587,6 +641,7 @@ export async function createStreamId({
   streamId: string;
   chatId: string;
 }) {
+  if (useMongoPreview) return mongoQueries.createStreamId({ streamId, chatId });
   try {
     await db
       .insert(stream)
@@ -600,6 +655,7 @@ export async function createStreamId({
 }
 
 export async function getStreamIdsByChatId({ chatId }: { chatId: string }) {
+  if (useMongoPreview) return mongoQueries.getStreamIdsByChatId({ chatId });
   try {
     const streamIds = await db
       .select({ id: stream.id })

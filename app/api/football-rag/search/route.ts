@@ -36,7 +36,12 @@ export async function GET(request: Request) {
       content: row.content,
       language: row.language,
       titlePath: row.title_path,
-      score: Number(row.score.toFixed(6)),
+      sourceUrl: row.source_url,
+      curationStatus: row.curation_status,
+      sourceTiers: row.source_tiers,
+      captureCompleteness: row.capture_completeness,
+      sources: row.sources,
+      score: Number(row.score.toFixed(8)),
     })),
   });
 }
