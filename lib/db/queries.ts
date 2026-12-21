@@ -54,7 +54,9 @@ if (!databaseUrl) {
 const client = postgres(databaseUrl);
 const db = drizzle(client);
 const useMongoPreview =
-  process.env.VERCEL_ENV === 'preview' && Boolean(process.env.MONGODB_URI);
+  process.env.VERCEL_ENV === 'preview' &&
+  Boolean(process.env.MONGODB_URI) &&
+  process.env.PES_USE_MONGO_APP_DB !== 'false';
 
 export async function getUser(email: string): Promise<Array<User>> {
   if (useMongoPreview) return mongoQueries.getUser(email);
