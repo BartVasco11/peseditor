@@ -18,6 +18,16 @@ const WEAVIATE_CLASS = 'FootballKnowledgeIndex';
 
 type EmbeddingTask = 'retrieval.passage' | 'retrieval.query';
 
+export type FootballVectorIndexResult = {
+  indexed: boolean;
+  reason: string | null;
+  chunks: number;
+  provider?: 'qdrant' | 'pinecone' | 'weaviate' | 'none';
+  intendedProvider?: 'qdrant' | 'pinecone';
+  crossIndexed?: string[];
+  transferStatus?: 'complete' | 'pending';
+};
+
 export type FootballVectorMatch = {
   chunk_id: string;
   chunk_index: number;
@@ -348,10 +358,9 @@ async function indexWeaviateSourceDocument(
   if (
     !config.weaviateUrl ||
     !config.weaviateKey ||
-    !config.jinaKey ||
+    !(config.jinaKey || config.cohereKey) ||
     document.corpus === 'football_players' ||
-    document.corpus === 'football_staff' ||
-    document.corpus === 'football_games'
+    document.corpus === 'football_staff'
   ) {
     return false;
   }
@@ -376,10 +385,15 @@ async function indexWeaviateSourceDocument(
 
 export async function indexFootballDocumentVectors(
   document: NormalizedFootballDocument,
-) {
+): Promise<FootballVectorIndexResult> {
   const config = getConfig();
 
-  if (config.weaviateUrl && config.weaviateKey && config.cohereKey) {
+  if (
+    config.weaviateUrl &&
+    config.weaviateKey &&
+    config.cohereKey &&
+    (document.corpus === 'football_players' || document.corpus === 'football_staff')
+  ) {
     const weaviateChunks = chunkFootballText(document.content);
     if (weaviateChunks.length === 0) {
       return {
@@ -416,6 +430,8 @@ export async function indexFootballDocumentVectors(
       indexed: true,
       reason: 'weaviate_cohere_indexed' as const,
       chunks: weaviateChunks.length,
+      provider: 'weaviate' as const,
+      transferStatus: 'complete' as const,
     };
   }
 
@@ -423,6 +439,14 @@ export async function indexFootballDocumentVectors(
     !config.cohereKey &&
     (document.corpus === 'football_players' ||
       document.corpus === 'football_staff');
+  const pineconeGameReady = Boolean(
+    config.jinaKey && config.pineconeHost && config.pineconeKey,
+  );
+  const weaviateFallbackReady = Boolean(
+    (config.jinaKey || config.cohereKey) &&
+      config.weaviateUrl &&
+      config.weaviateKey,
+  );
 
   if (!config.jinaKey && !config.cohereKey) {
     return {
@@ -450,24 +474,24 @@ export async function indexFootballDocumentVectors(
 
   if (
     document.corpus === 'football_games' &&
-    !(
-      config.pineconeHost &&
-      config.pineconeKey &&
-      config.qdrantUrl &&
-      config.qdrantKey
-    )
+    !pineconeGameReady &&
+    !weaviateFallbackReady
   ) {
     return {
       indexed: false,
       reason: 'game_vector_providers_not_configured' as const,
       chunks: 0,
+      provider: 'none',
+      intendedProvider: 'pinecone',
+      transferStatus: 'pending',
     };
   }
 
   if (
     !weaviateCorpus &&
     document.corpus !== 'football_games' &&
-    !(config.qdrantUrl && config.qdrantKey)
+    !(config.qdrantUrl && config.qdrantKey) &&
+    !weaviateFallbackReady
   ) {
     return {
       indexed: false,
@@ -482,6 +506,36 @@ export async function indexFootballDocumentVectors(
       indexed: false,
       reason: 'empty_after_chunking' as const,
       chunks: 0,
+    };
+  }
+
+  if (document.corpus === 'football_games' && !pineconeGameReady) {
+    const indexed = await indexWeaviateSourceDocument(document, chunks, config);
+    return {
+      indexed,
+      reason: indexed
+        ? 'weaviate_fallback_pinecone_unconfigured'
+        : 'game_vector_providers_not_configured',
+      chunks: indexed ? chunks.length : 0,
+      provider: indexed ? 'weaviate' : 'none',
+      intendedProvider: 'pinecone',
+      transferStatus: 'pending',
+    };
+  }
+
+  if (
+    document.corpus !== 'football_games' &&
+    !weaviateCorpus &&
+    !(config.qdrantUrl && config.qdrantKey)
+  ) {
+    const indexed = await indexWeaviateSourceDocument(document, chunks, config);
+    return {
+      indexed,
+      reason: indexed ? 'weaviate_fallback_qdrant_unconfigured' : 'qdrant_not_configured',
+      chunks: indexed ? chunks.length : 0,
+      provider: indexed ? 'weaviate' : 'none',
+      intendedProvider: 'qdrant',
+      transferStatus: 'pending',
     };
   }
 
@@ -605,14 +659,9 @@ export async function indexFootballDocumentVectors(
       indexed: true,
       reason: 'qdrant_cohere_indexed' as const,
       chunks: chunks.length,
-    };
-  }
-
-  if (document.corpus === 'football_games' && !config.jinaKey) {
-    return {
-      indexed: false,
-      reason: 'game_embedding_provider_requires_jina' as const,
-      chunks: 0,
+      provider: 'qdrant' as const,
+      crossIndexed: ['weaviate'],
+      transferStatus: 'complete' as const,
     };
   }
 
@@ -643,6 +692,8 @@ export async function indexFootballDocumentVectors(
       indexed: true,
       reason: 'weaviate_indexed_search_pending' as const,
       chunks: chunks.length,
+      provider: 'weaviate' as const,
+      transferStatus: 'complete' as const,
     };
   }
 
@@ -785,52 +836,17 @@ export async function indexFootballDocumentVectors(
       }),
     });
   }
+  const weaviateIndexed = await indexWeaviateSourceDocument(document, chunks, config);
+  const primaryProvider = document.corpus === 'football_games' ? 'pinecone' : 'qdrant';
 
-  if (document.corpus === 'football_games') {
-    await requestJson(
-      `${config.qdrantUrl}/collections/${QDRANT_GAME_KNOWLEDGE_COLLECTION}/points?wait=true`,
-      {
-        method: 'PUT',
-        headers: {
-          'api-key': config.qdrantKey as string,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          points: records.map((record) => ({
-            id: stableUuid(record.id),
-            vector: record.vector,
-            payload: {
-              text: record.content,
-              content: record.content,
-              title: document.title,
-              title_path: [document.title],
-              source_url: document.sourceUrl,
-              source_provider: document.sourceProvider,
-              source_kind: document.sourceKind,
-              language: document.language,
-              corpus: document.corpus,
-              content_hash: document.contentHash,
-              chunk_index: record.chunkIndex,
-              embedding_model: EMBEDDING_MODEL,
-              embedding_dimensions: EMBEDDING_DIMENSIONS,
-              collected_at: document.collectedAt,
-              verification_status: document.verificationStatus,
-              reliability: document.reliability,
-              curation: document.curation ?? null,
-              curation_status: document.curation?.reviewStatus ?? null,
-              source_tiers: document.curation?.sourceTiers ?? [],
-              capture_completeness:
-                document.curation?.captureCompleteness ?? null,
-            },
-          })),
-        }),
-      },
-    );
-  }
-
-  await indexWeaviateSourceDocument(document, chunks, config);
-
-  return { indexed: true, reason: null, chunks: chunks.length };
+  return {
+    indexed: true,
+    reason: primaryProvider === 'pinecone' ? 'pinecone_indexed' : 'qdrant_jina_indexed',
+    chunks: chunks.length,
+    provider: primaryProvider,
+    crossIndexed: weaviateIndexed ? ['weaviate'] : [],
+    transferStatus: 'complete',
+  };
 }
 
 export async function searchFootballLexical(
