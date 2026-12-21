@@ -634,6 +634,7 @@ export async function indexFootballDocumentVectors(
     content,
     chunkIndex,
     vector: vectors[chunkIndex],
+    embeddingModel: EMBEDDING_MODEL,
   }));
 
   if (weaviateCorpus) {
