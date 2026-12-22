@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbo",
-    "build": "tsx lib/db/migrate && tsx scripts/ensure-football-ingestion-indexes.ts && next build",
+    "build": "tsx lib/db/migrate && tsx scripts/ensure-football-ingestion-indexes.ts && node --conditions=react-server --import tsx scripts/archive-youtube-transcripts.mjs && next build",
     "start": "next start",
     "lint": "next lint && biome lint --write --unsafe",
     "lint:fix": "next lint --fix && biome lint --write --unsafe",
