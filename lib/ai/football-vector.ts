@@ -6,6 +6,8 @@ import type { NormalizedFootballDocument } from '../ingestion/football-document'
 
 const EMBEDDING_MODEL = 'jina-embeddings-v3';
 const COHERE_EMBEDDING_MODEL = 'embed-multilingual-v3.0';
+const MISTRAL_EMBEDDING_MODEL = 'mistral-embed';
+const QDRANT_MISTRAL_COLLECTION = 'football_knowledge_mistral_v1';
 const EMBEDDING_DIMENSIONS = 1024;
 const QDRANT_COHERE_COLLECTION = 'football_knowledge_cohere_v1';
 const EMBEDDING_BATCH_SIZE = 16;
@@ -39,12 +41,20 @@ export type FootballVectorMatch = {
   source_tiers: string[] | null;
   capture_completeness: string | null;
   score: number;
-  source: 'qdrant' | 'qdrant_game' | 'qdrant_cohere' | 'pinecone' | 'qdrant_lexical' | 'weaviate';
+  source:
+    | 'qdrant'
+    | 'qdrant_game'
+    | 'qdrant_cohere'
+    | 'qdrant_mistral'
+    | 'pinecone'
+    | 'qdrant_lexical'
+    | 'weaviate';
 };
 
 type VectorConfig = {
   jinaKey: string;
   cohereKey: string;
+  mistralKey: string;
   qdrantUrl?: string;
   qdrantKey?: string;
   pineconeHost?: string;
@@ -63,6 +73,7 @@ function getConfig(): VectorConfig {
   return {
     jinaKey: process.env.JINA_API_KEY ?? '',
     cohereKey: process.env.COHERE_API_KEY ?? '',
+    mistralKey: process.env.MISTRAL_API_KEY ?? '',
     qdrantUrl: normalizeBaseUrl(process.env.QDRANT_URL),
     qdrantKey: process.env.QDRANT_API_KEY,
     pineconeHost: normalizeBaseUrl(process.env.PINECONE_PES_DT04_HOST),
@@ -75,8 +86,15 @@ function getConfig(): VectorConfig {
 export function getFootballVectorReadiness() {
   const config = getConfig();
   return {
-    embeddings: Boolean(config.jinaKey || config.cohereKey),
-    qdrant: Boolean((config.jinaKey || config.cohereKey) && config.qdrantUrl && config.qdrantKey),
+    embeddings: Boolean(
+      config.jinaKey || config.cohereKey || config.mistralKey,
+    ),
+    mistral: Boolean(config.mistralKey),
+    qdrant: Boolean(
+      (config.jinaKey || config.cohereKey || config.mistralKey) &&
+        config.qdrantUrl &&
+        config.qdrantKey,
+    ),
     pinecone: Boolean(
       config.jinaKey && config.pineconeHost && config.pineconeKey,
     ),
@@ -157,13 +175,14 @@ async function embedCohere(
   }>('https://api.cohere.com/v2/embed', {
     method: 'POST',
     headers: {
-      Authorization: 'Bearer ' + cohereKey,
+      Authorization: `Bearer ${cohereKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
       model: COHERE_EMBEDDING_MODEL,
       texts,
-      input_type: task === 'retrieval.passage' ? 'search_document' : 'search_query',
+      input_type:
+        task === 'retrieval.passage' ? 'search_document' : 'search_query',
       embedding_types: ['float'],
     }),
   });
@@ -173,7 +192,9 @@ async function embedCohere(
     vectors.length !== texts.length ||
     vectors.some((vector) => vector.length !== EMBEDDING_DIMENSIONS)
   ) {
-    throw new Error('Cohere returned an unexpected embedding count or dimension.');
+    throw new Error(
+      'Cohere returned an unexpected embedding count or dimension.',
+    );
   }
   return vectors;
 }
@@ -188,7 +209,7 @@ async function requestNoContent(url: string, init: RequestInit) {
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 500);
     throw new Error(
-      'Vector provider request failed (' + response.status + '): ' + detail,
+      `Vector provider request failed (${response.status}): ${detail}`,
     );
   }
 }
@@ -250,7 +271,7 @@ async function upsertWeaviateChunk(
   const curation = document.curation;
   const properties: Record<string, unknown> = {
     recordType: 'source_chunk',
-    recordId: 'source:' + document.documentId + ':' + input.chunkIndex,
+    recordId: `source:${document.documentId}:${input.chunkIndex}`,
     documentId: document.documentId,
     chunkId: input.id,
     chunkIndex: input.chunkIndex,
@@ -282,14 +303,16 @@ async function upsertWeaviateChunk(
     properties.historicalReferenceDate = document.historicalReferenceDate;
   }
   if (document.referencePeriodStart) {
-    properties.referencePeriodStart = document.referencePeriodStart.includes('T')
+    properties.referencePeriodStart = document.referencePeriodStart.includes(
+      'T',
+    )
       ? document.referencePeriodStart
-      : document.referencePeriodStart + 'T00:00:00Z';
+      : `${document.referencePeriodStart}T00:00:00Z`;
   }
   if (document.referencePeriodEnd) {
     properties.referencePeriodEnd = document.referencePeriodEnd.includes('T')
       ? document.referencePeriodEnd
-      : document.referencePeriodEnd + 'T23:59:59Z';
+      : `${document.referencePeriodEnd}T23:59:59Z`;
   }
 
   const body = JSON.stringify({
@@ -299,15 +322,10 @@ async function upsertWeaviateChunk(
     vector: input.vector,
   });
   const headers = {
-    Authorization: 'Bearer ' + config.weaviateKey,
+    Authorization: `Bearer ${config.weaviateKey}`,
     'Content-Type': 'application/json',
   };
-  const objectUrl =
-    config.weaviateUrl +
-    '/v1/objects/' +
-    WEAVIATE_CLASS +
-    '/' +
-    input.id;
+  const objectUrl = `${config.weaviateUrl}/v1/objects/${WEAVIATE_CLASS}/${input.id}`;
 
   try {
     await requestNoContent(objectUrl, {
@@ -319,7 +337,7 @@ async function upsertWeaviateChunk(
     if (!(error instanceof Error) || !error.message.includes('(404)')) {
       throw error;
     }
-    await requestNoContent(config.weaviateUrl + '/v1/objects', {
+    await requestNoContent(`${config.weaviateUrl}/v1/objects`, {
       method: 'POST',
       headers,
       body,
@@ -350,6 +368,36 @@ async function indexWeaviateChunks(
   await Promise.all(workers);
 }
 
+async function embedMistral(texts: string[]): Promise<number[][]> {
+  const { mistralKey } = getConfig();
+  if (!mistralKey) throw new Error('MISTRAL_API_KEY is not configured.');
+
+  const result = await requestJson<{
+    data?: Array<{ embedding?: number[] }>;
+  }>('https://api.mistral.ai/v1/embeddings', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${mistralKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: MISTRAL_EMBEDDING_MODEL,
+      input: texts,
+    }),
+  });
+
+  const vectors = (result.data ?? []).map((item) => item.embedding ?? []);
+  if (
+    vectors.length !== texts.length ||
+    vectors.some((vector) => vector.length !== EMBEDDING_DIMENSIONS)
+  ) {
+    throw new Error(
+      'Mistral returned an unexpected embedding count or dimension.',
+    );
+  }
+  return vectors;
+}
+
 async function indexWeaviateSourceDocument(
   document: NormalizedFootballDocument,
   chunks: string[],
@@ -369,11 +417,9 @@ async function indexWeaviateSourceDocument(
   const vectors = useCohere
     ? await embedCohere(chunks, 'retrieval.passage')
     : await embed(chunks, 'retrieval.passage');
-  const embeddingModel = useCohere
-    ? COHERE_EMBEDDING_MODEL
-    : EMBEDDING_MODEL;
+  const embeddingModel = useCohere ? COHERE_EMBEDDING_MODEL : EMBEDDING_MODEL;
   const records = chunks.map((content, chunkIndex) => ({
-    id: stableUuid(document.documentId + ':' + chunkIndex),
+    id: stableUuid(`${document.documentId}:${chunkIndex}`),
     content,
     chunkIndex,
     vector: vectors[chunkIndex],
@@ -392,7 +438,8 @@ export async function indexFootballDocumentVectors(
     config.weaviateUrl &&
     config.weaviateKey &&
     config.cohereKey &&
-    (document.corpus === 'football_players' || document.corpus === 'football_staff')
+    (document.corpus === 'football_players' ||
+      document.corpus === 'football_staff')
   ) {
     const weaviateChunks = chunkFootballText(document.content);
     if (weaviateChunks.length === 0) {
@@ -418,7 +465,7 @@ export async function indexFootballDocumentVectors(
     }
 
     const records = weaviateChunks.map((content, chunkIndex) => ({
-      id: stableUuid(document.documentId + ':' + chunkIndex),
+      id: stableUuid(`${document.documentId}:${chunkIndex}`),
       content,
       chunkIndex,
       vector: vectors[chunkIndex],
@@ -531,7 +578,9 @@ export async function indexFootballDocumentVectors(
     const indexed = await indexWeaviateSourceDocument(document, chunks, config);
     return {
       indexed,
-      reason: indexed ? 'weaviate_fallback_qdrant_unconfigured' : 'qdrant_not_configured',
+      reason: indexed
+        ? 'weaviate_fallback_qdrant_unconfigured'
+        : 'qdrant_not_configured',
       chunks: indexed ? chunks.length : 0,
       provider: indexed ? 'weaviate' : 'none',
       intendedProvider: 'qdrant',
@@ -539,7 +588,11 @@ export async function indexFootballDocumentVectors(
     };
   }
 
-  if (config.cohereKey && !weaviateCorpus && document.corpus !== 'football_games') {
+  if (
+    config.cohereKey &&
+    !weaviateCorpus &&
+    document.corpus !== 'football_games'
+  ) {
     if (!(config.qdrantUrl && config.qdrantKey)) {
       return {
         indexed: false,
@@ -559,14 +612,14 @@ export async function indexFootballDocumentVectors(
     }
 
     const records = chunks.map((content, chunkIndex) => ({
-      id: stableUuid(document.documentId + ':' + chunkIndex),
+      id: stableUuid(`${document.documentId}:${chunkIndex}`),
       content,
       chunkIndex,
       vector: vectors[chunkIndex],
     }));
 
     await requestJson(
-      config.qdrantUrl + '/collections/' + QDRANT_COHERE_COLLECTION + '/points?wait=true',
+      `${config.qdrantUrl}/collections/${QDRANT_COHERE_COLLECTION}/points?wait=true`,
       {
         method: 'PUT',
         headers: {
@@ -610,7 +663,7 @@ export async function indexFootballDocumentVectors(
 
     if (document.corpus === 'football_language') {
       await requestJson(
-        config.qdrantUrl + '/collections/pes_language_lexical_v1/points?wait=true',
+        `${config.qdrantUrl}/collections/pes_language_lexical_v1/points?wait=true`,
         {
           method: 'PUT',
           headers: {
@@ -836,12 +889,20 @@ export async function indexFootballDocumentVectors(
       }),
     });
   }
-  const weaviateIndexed = await indexWeaviateSourceDocument(document, chunks, config);
-  const primaryProvider = document.corpus === 'football_games' ? 'pinecone' : 'qdrant';
+  const weaviateIndexed = await indexWeaviateSourceDocument(
+    document,
+    chunks,
+    config,
+  );
+  const primaryProvider =
+    document.corpus === 'football_games' ? 'pinecone' : 'qdrant';
 
   return {
     indexed: true,
-    reason: primaryProvider === 'pinecone' ? 'pinecone_indexed' : 'qdrant_jina_indexed',
+    reason:
+      primaryProvider === 'pinecone'
+        ? 'pinecone_indexed'
+        : 'qdrant_jina_indexed',
     chunks: chunks.length,
     provider: primaryProvider,
     crossIndexed: weaviateIndexed ? ['weaviate'] : [],
@@ -1032,26 +1093,29 @@ async function searchCohereVectorCollection(
         payload?: Record<string, unknown>;
       }>;
     };
-  }>(config.qdrantUrl + '/collections/' + QDRANT_COHERE_COLLECTION + '/points/query', {
-    method: 'POST',
-    headers: {
-      'api-key': config.qdrantKey,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      query: queryVector,
-      limit,
-      filter: {
-        must: [
-          {
-            key: 'curation_status',
-            match: { value: 'approved_for_ingestion' },
-          },
-        ],
+  }>(
+    `${config.qdrantUrl}/collections/${QDRANT_COHERE_COLLECTION}/points/query`,
+    {
+      method: 'POST',
+      headers: {
+        'api-key': config.qdrantKey,
+        'Content-Type': 'application/json',
       },
-      with_payload: true,
-    }),
-  });
+      body: JSON.stringify({
+        query: queryVector,
+        limit,
+        filter: {
+          must: [
+            {
+              key: 'curation_status',
+              match: { value: 'approved_for_ingestion' },
+            },
+          ],
+        },
+        with_payload: true,
+      }),
+    },
+  );
 
   return (result.result?.points ?? []).map((point) => ({
     chunk_id: point.id,
@@ -1086,6 +1150,81 @@ async function searchCohereVectorCollection(
   }));
 }
 
+async function searchMistralVectorCollection(
+  queryVector: number[],
+  limit: number,
+  config: VectorConfig,
+): Promise<FootballVectorMatch[]> {
+  if (!(config.qdrantUrl && config.qdrantKey)) return [];
+  const result = await requestJson<{
+    result?: {
+      points?: Array<{
+        id: string;
+        score: number;
+        payload?: Record<string, unknown>;
+      }>;
+    };
+  }>(
+    `${config.qdrantUrl}/collections/${QDRANT_MISTRAL_COLLECTION}/points/query`,
+    {
+      method: 'POST',
+      headers: {
+        'api-key': config.qdrantKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query: queryVector,
+        limit,
+        filter: {
+          must: [
+            {
+              key: 'curation_status',
+              match: { value: 'approved_for_ingestion' },
+            },
+          ],
+        },
+        with_payload: true,
+      }),
+    },
+  );
+
+  return (result.result?.points ?? []).map((point) => ({
+    chunk_id: point.id,
+    chunk_index: Number(point.payload?.chunk_index ?? 0),
+    content: String(point.payload?.text ?? point.payload?.content ?? ''),
+    language:
+      typeof point.payload?.language === 'string'
+        ? point.payload.language
+        : null,
+    title_path: Array.isArray(point.payload?.title_path)
+      ? point.payload.title_path.map(String)
+      : typeof point.payload?.source_title === 'string'
+        ? [point.payload.source_title]
+        : typeof point.payload?.title === 'string'
+          ? [point.payload.title]
+          : null,
+    source_url:
+      typeof point.payload?.source_url === 'string'
+        ? point.payload.source_url
+        : typeof point.payload?.source_path === 'string'
+          ? point.payload.source_path
+          : null,
+    curation_status:
+      typeof point.payload?.curation_status === 'string'
+        ? point.payload.curation_status
+        : null,
+    source_tiers: Array.isArray(point.payload?.source_tiers)
+      ? point.payload.source_tiers.map(String)
+      : null,
+    capture_completeness:
+      typeof point.payload?.capture_completeness === 'string'
+        ? point.payload.capture_completeness
+        : null,
+    score: Number(point.score),
+    source: 'qdrant_mistral' as const,
+  }));
+}
+
 async function searchWeaviateVectorCollection(
   queryVector: number[],
   limit: number,
@@ -1111,10 +1250,10 @@ async function searchWeaviateVectorCollection(
       };
       metadata?: { distance?: number };
     }>;
-  }>(config.weaviateUrl + '/v1/search/' + WEAVIATE_CLASS + '/near-vector', {
+  }>(`${config.weaviateUrl}/v1/search/${WEAVIATE_CLASS}/near-vector`, {
     method: 'POST',
     headers: {
-      Authorization: 'Bearer ' + config.weaviateKey,
+      Authorization: `Bearer ${config.weaviateKey}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -1161,20 +1300,36 @@ async function searchWeaviateVectorCollection(
     const chunkId = properties.chunkId ?? item.id;
     if (!content || !chunkId) return [];
     const distance = Number(item.metadata?.distance ?? 1);
-    return [{
-      chunk_id: chunkId,
-      chunk_index: Number(properties.chunkIndex ?? 0),
-      content,
-      language: typeof properties.language === 'string' ? properties.language : null,
-      title_path: typeof properties.sourceTitle === 'string' ? [properties.sourceTitle] : null,
-      source_url: typeof properties.sourceUrl === 'string' ? properties.sourceUrl : null,
-      curation_status: typeof properties.reviewStatus === 'string' ? properties.reviewStatus : null,
-      source_tiers: Array.isArray(properties.sourceTiers) ? properties.sourceTiers.map(String) : null,
-      capture_completeness:
-        typeof properties.captureCompleteness === 'string' ? properties.captureCompleteness : null,
-      score: Number.isFinite(distance) ? 1 / (1 + Math.max(0, distance)) : 0,
-      source: 'weaviate' as const,
-    }];
+    return [
+      {
+        chunk_id: chunkId,
+        chunk_index: Number(properties.chunkIndex ?? 0),
+        content,
+        language:
+          typeof properties.language === 'string' ? properties.language : null,
+        title_path:
+          typeof properties.sourceTitle === 'string'
+            ? [properties.sourceTitle]
+            : null,
+        source_url:
+          typeof properties.sourceUrl === 'string'
+            ? properties.sourceUrl
+            : null,
+        curation_status:
+          typeof properties.reviewStatus === 'string'
+            ? properties.reviewStatus
+            : null,
+        source_tiers: Array.isArray(properties.sourceTiers)
+          ? properties.sourceTiers.map(String)
+          : null,
+        capture_completeness:
+          typeof properties.captureCompleteness === 'string'
+            ? properties.captureCompleteness
+            : null,
+        score: Number.isFinite(distance) ? 1 / (1 + Math.max(0, distance)) : 0,
+        source: 'weaviate' as const,
+      },
+    ];
   });
 }
 
@@ -1184,6 +1339,18 @@ export async function searchFootballVectors(
 ): Promise<FootballVectorMatch[]> {
   const config = getConfig();
   const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
+  let mistralQueryVector: number[] | null = null;
+  if (config.mistralKey) {
+    try {
+      [mistralQueryVector] = await embedMistral([query]);
+    } catch (error) {
+      console.error(
+        'Mistral vector retrieval failed.',
+        error instanceof Error ? error.message : 'Unknown Mistral error.',
+      );
+    }
+  }
+
   let cohereQueryVector: number[] | null = null;
   if (config.cohereKey) {
     try {
@@ -1226,6 +1393,12 @@ export async function searchFootballVectors(
 
   const tasks: Promise<FootballVectorMatch[]>[] = [];
 
+  if (mistralQueryVector && config.qdrantUrl && config.qdrantKey) {
+    tasks.push(
+      searchMistralVectorCollection(mistralQueryVector, safeLimit, config),
+    );
+  }
+
   if (cohereQueryVector && config.weaviateUrl && config.weaviateKey) {
     tasks.push(
       searchWeaviateVectorCollection(
@@ -1237,7 +1410,12 @@ export async function searchFootballVectors(
     );
   }
 
-  if (queryVector && config.weaviateUrl && config.weaviateKey && !config.cohereKey) {
+  if (
+    queryVector &&
+    config.weaviateUrl &&
+    config.weaviateKey &&
+    !config.cohereKey
+  ) {
     tasks.push(
       searchWeaviateVectorCollection(
         queryVector,
@@ -1333,26 +1511,29 @@ export async function searchFootballVectors(
             payload?: Record<string, unknown>;
           }>;
         };
-      }>(`${config.qdrantUrl}/collections/${QDRANT_GAME_KNOWLEDGE_COLLECTION}/points/query`, {
-        method: 'POST',
-        headers: {
-          'api-key': config.qdrantKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          query: queryVector,
-          limit: safeLimit,
-          filter: {
-            must: [
-              {
-                key: 'curation_status',
-                match: { value: 'approved_for_ingestion' },
-              },
-            ],
+      }>(
+        `${config.qdrantUrl}/collections/${QDRANT_GAME_KNOWLEDGE_COLLECTION}/points/query`,
+        {
+          method: 'POST',
+          headers: {
+            'api-key': config.qdrantKey,
+            'Content-Type': 'application/json',
           },
-          with_payload: true,
-        }),
-      }).then((result) =>
+          body: JSON.stringify({
+            query: queryVector,
+            limit: safeLimit,
+            filter: {
+              must: [
+                {
+                  key: 'curation_status',
+                  match: { value: 'approved_for_ingestion' },
+                },
+              ],
+            },
+            with_payload: true,
+          }),
+        },
+      ).then((result) =>
         (result.result?.points ?? []).map((point) => ({
           chunk_id: point.id,
           chunk_index: Number(point.payload?.chunk_index ?? 0),
@@ -1485,7 +1666,7 @@ export async function searchFootballVectors(
   for (const match of [...jinaMatches, ...cohereMatches]) {
     // Preserve the provider identity so matching chunks from different
     // vector stores can each contribute to reciprocal-rank fusion.
-    const key = match.source + ':' + match.chunk_id;
+    const key = `${match.source}:${match.chunk_id}`;
     const previous = unique.get(key);
     if (!previous || match.score > previous.score) {
       unique.set(key, match);
@@ -1494,7 +1675,10 @@ export async function searchFootballVectors(
 
   // Bound candidates per provider, not globally. This prevents a single
   // provider from crowding out the other providers before RRF.
-  const bySource = new Map<FootballVectorMatch['source'], FootballVectorMatch[]>();
+  const bySource = new Map<
+    FootballVectorMatch['source'],
+    FootballVectorMatch[]
+  >();
   for (const match of unique.values()) {
     const matches = bySource.get(match.source) ?? [];
     matches.push(match);
@@ -1502,8 +1686,6 @@ export async function searchFootballVectors(
   }
 
   return [...bySource.values()].flatMap((matches) =>
-    matches
-      .sort((left, right) => right.score - left.score)
-      .slice(0, safeLimit),
+    matches.sort((left, right) => right.score - left.score).slice(0, safeLimit),
   );
 }
