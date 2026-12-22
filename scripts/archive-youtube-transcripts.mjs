@@ -56,7 +56,7 @@ async function main() {
     const documents = db.collection("football_document_ingestion");
     const pending = await manifest
       .find({
-        transcriptStatus: "transcribed",
+        transcriptStatus: { $in: ["transcribed", "transcribed_auto"] },
         archiveStatus: { $ne: "archived" },
       })
       .sort({ updatedAt: 1 })
