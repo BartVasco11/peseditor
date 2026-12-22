@@ -34,8 +34,12 @@ export function AppSidebar({ user }: { user: User | undefined }) {
               }}
               className="flex flex-row gap-3 items-center"
             >
-              <span className="text-lg font-semibold px-2 hover:bg-muted rounded-md cursor-pointer">
-                Chatbot
+              <span className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted cursor-pointer">
+                <span className="grid size-8 place-items-center rounded-lg bg-emerald-700 text-xs font-black tracking-tight text-white shadow-sm">CF</span>
+                <span className="flex flex-col leading-tight">
+                  <span className="text-sm font-semibold">Cérebro Futebolístico</span>
+                  <span className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">PES CRUD</span>
+                </span>
               </span>
             </Link>
             <Tooltip>
@@ -53,7 +57,7 @@ export function AppSidebar({ user }: { user: User | undefined }) {
                   <PlusIcon />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent align="end">New Chat</TooltipContent>
+              <TooltipContent align="end">Nova conversa</TooltipContent>
             </Tooltip>
           </div>
         </SidebarMenu>
