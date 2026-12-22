@@ -1685,6 +1685,14 @@ export async function searchFootballVectors(
     bySource.set(match.source, matches);
   }
 
+  console.info('Football vector retrieval summary.', {
+    providerCounts: Object.fromEntries(
+      [...bySource.entries()].map(([source, matches]) => [source, matches.length]),
+    ),
+    mistralConfigured: Boolean(config.mistralKey),
+    qdrantConfigured: Boolean(config.qdrantUrl && config.qdrantKey),
+  });
+
   return [...bySource.values()].flatMap((matches) =>
     matches.sort((left, right) => right.score - left.score).slice(0, safeLimit),
   );
