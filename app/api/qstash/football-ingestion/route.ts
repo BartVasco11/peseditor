@@ -180,7 +180,7 @@ export async function POST(request: Request) {
               'X-Pinecone-API-Version': '2025-04',
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ ids, namespace: 'dt04-current' }),
+            body: JSON.stringify({ ids, namespace: 'game-knowledge' }),
             cache: 'no-store',
           });
           pineconeDeleteStatus = deleted.status;
@@ -189,7 +189,7 @@ export async function POST(request: Request) {
               '/vectors/fetch?ids=' +
               encodeURIComponent(ids[0]) +
               '&namespace=' +
-              encodeURIComponent('dt04-current'),
+              encodeURIComponent('game-knowledge'),
             {
               headers: {
                 'Api-Key': pineconeKey,
