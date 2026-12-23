@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  extractCanonicalPlayerCandidates,
+  formatCanonicalPlayerContext,
+} from '../lib/ai/canonical-player-lookup';
+
+test('extracts RUSSINHO from a Portuguese player question', () => {
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates('O jogador RUSSINHO por exemplo?'),
+    ['RUSSINHO'],
+  );
+});
+
+test('extracts a properly-cased multiword historical player name', () => {
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Encontre Zinedine Zidane na base canônica',
+    ),
+    ['Zinedine', 'Zidane'],
+  );
+});
+
+test('canonical context explicitly prioritizes public.pes over the mirror', () => {
+  const context = formatCanonicalPlayerContext({
+    status: 'matched',
+    matches: [{ id: 54739, Name: 'RUSSINHO', Nationality: 'Brazil' }],
+  });
+  assert.match(context, /public\.pes/);
+  assert.match(context, /public\.players/);
+  assert.match(context, /RUSSINHO/);
+});
+
+test('unavailable lookup is not represented as an absent player', () => {
+  const context = formatCanonicalPlayerContext({
+    status: 'unavailable',
+    matches: [],
+  });
+  assert.match(context, /Do not claim that a player is absent/);
+});
+
+test('queries only canonical public.pes and returns the exact RUSSINHO row', async () => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'test-publishable-key';
+  let requestedUrl = '';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    requestedUrl = String(input);
+    return new Response(
+      JSON.stringify([
+        {
+          id: 54739,
+          Name: 'RUSSINHO',
+          Nationality: 'Brazil',
+          Teams: 'VASCO DA GAMA (ID. 136)',
+          'Reg. Pos.': 'SS',
+        },
+      ]),
+      {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      },
+    );
+  }) as typeof fetch;
+  try {
+    const { searchCanonicalPlayers } = await import(
+      '../lib/ai/canonical-player-lookup'
+    );
+    const result = await searchCanonicalPlayers(
+      'O jogador RUSSINHO por exemplo?',
+    );
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matches[0]?.Name, 'RUSSINHO');
+    assert.equal(result.matches[0]?.Nationality, 'Brazil');
+    assert.ok(requestedUrl.includes('/rest/v1/pes?'));
+    assert.match(requestedUrl, /Name=ilike/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousUrl === undefined)
+      Reflect.deleteProperty(process.env, 'SUPABASE_URL');
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined)
+      Reflect.deleteProperty(process.env, 'SUPABASE_PUBLISHABLE_KEY');
+    else process.env.SUPABASE_PUBLISHABLE_KEY = previousKey;
+  }
+});
