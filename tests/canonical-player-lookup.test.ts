@@ -16,7 +16,7 @@ test('extracts RUSSINHO from a Portuguese player question', () => {
 test('extracts a properly-cased multiword historical player name', () => {
   assert.deepEqual(
     extractCanonicalPlayerCandidates(
-      'Encontre Zinedine Zidane na base canônica',
+      'Encontre Zinedine Zidane na base canÃ´nica',
     ),
     ['Zinedine', 'Zidane'],
   );
@@ -47,8 +47,13 @@ test('queries only canonical public.pes and returns the exact RUSSINHO row', asy
   process.env.SUPABASE_URL = 'https://example.supabase.co';
   process.env.SUPABASE_PUBLISHABLE_KEY = 'test-publishable-key';
   let requestedUrl = '';
-  globalThis.fetch = (async (input: string | URL | Request) => {
+  let requestedHeaders: HeadersInit | undefined;
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
     requestedUrl = String(input);
+    requestedHeaders = init?.headers;
     return new Response(
       JSON.stringify([
         {
@@ -77,6 +82,7 @@ test('queries only canonical public.pes and returns the exact RUSSINHO row', asy
     assert.equal(result.matches[0]?.Nationality, 'Brazil');
     assert.ok(requestedUrl.includes('/rest/v1/pes?'));
     assert.match(requestedUrl, /Name=ilike/);
+    assert.equal(new Headers(requestedHeaders).has('authorization'), false);
   } finally {
     globalThis.fetch = previousFetch;
     if (previousUrl === undefined)

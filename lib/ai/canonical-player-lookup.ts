@@ -182,7 +182,6 @@ export async function searchCanonicalPlayers(
       const response = await fetch(url, {
         headers: {
           apikey: publishableKey,
-          Authorization: `Bearer ${publishableKey}`,
           Accept: 'application/json',
         },
         cache: 'no-store',
