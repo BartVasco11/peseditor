@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   extractCanonicalPlayerCandidates,
   formatCanonicalPlayerContext,
+  searchCanonicalPlayers,
 } from '../lib/ai/canonical-player-lookup';
 
 test('extracts RUSSINHO from a Portuguese player question', () => {
@@ -208,4 +209,61 @@ test('queries only canonical public.pes and returns the exact RUSSINHO row', asy
       Reflect.deleteProperty(process.env, 'SUPABASE_PUBLISHABLE_KEY');
     else process.env.SUPABASE_PUBLISHABLE_KEY = previousKey;
   }
+});
+
+async function assertKnownAliasResolves(
+  input: string,
+  id: number,
+  name: string,
+) {
+  const previousFetch = globalThis.fetch;
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const requestedIds: string[] = [];
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'test-publishable-key';
+  globalThis.fetch = (async (request) => {
+    const url = new URL(String(request));
+    requestedIds.push(url.searchParams.get('id') ?? '');
+    return new Response(
+      JSON.stringify([
+        { id, Name: name, Nationality: id === 55263 ? 'Mexico' : 'Georgia' },
+      ]),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await searchCanonicalPlayers(input);
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matches.length, 1);
+    assert.equal(Number(result.matches[0]?.id), id);
+    assert.equal(requestedIds[0], `eq.${id}`);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousUrl === undefined)
+      Reflect.deleteProperty(process.env, 'SUPABASE_URL');
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined)
+      Reflect.deleteProperty(process.env, 'SUPABASE_PUBLISHABLE_KEY');
+    else process.env.SUPABASE_PUBLISHABLE_KEY = previousKey;
+  }
+}
+
+test('resolves Kakhaber and Kakha Kaladze to canonical public.pes id 44538', async () => {
+  await assertKnownAliasResolves('Recrie Kakhaber Kaladze', 44538, 'KALADZE');
+  await assertKnownAliasResolves('Ficha de Kakha Kaladze', 44538, 'KALADZE');
+});
+
+test('resolves Leonardo Cuéllar to canonical public.pes id 55263', async () => {
+  await assertKnownAliasResolves(
+    'Recrie Leonardo Cuéllar',
+    55263,
+    'L. CUÉLLAR',
+  );
+  await assertKnownAliasResolves(
+    'Ficha de Leonardo Cuellar',
+    55263,
+    'L. CUÉLLAR',
+  );
 });

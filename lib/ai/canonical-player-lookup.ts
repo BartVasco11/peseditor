@@ -205,12 +205,30 @@ const STOPWORDS = new Set([
 const PLAYER_INTENT =
   /\b(jogador(?:a)?|player|futebolista|atleta|ficha|recriar|recriacao|base canonica|registro)\b/i;
 
+const CANONICAL_PLAYER_ALIASES: Array<{ id: string; aliases: string[] }> = [
+  {
+    id: '44538',
+    aliases: ['Kakhaber Kaladze', 'Kakha Kaladze'],
+  },
+  {
+    id: '55263',
+    aliases: ['Leonardo Cuéllar', 'Leonardo Cuellar'],
+  },
+];
+
 function normalize(value: string) {
   return value
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLocaleLowerCase('pt-BR')
     .trim();
+}
+
+function resolveCanonicalAliasId(input: string) {
+  const normalizedInput = normalize(input);
+  return CANONICAL_PLAYER_ALIASES.find(({ aliases }) =>
+    aliases.some((alias) => normalizedInput.includes(normalize(alias))),
+  )?.id;
 }
 
 export function extractCanonicalPlayerCandidates(input: string): string[] {
@@ -251,10 +269,11 @@ export async function searchCanonicalPlayers(
   input: string,
 ): Promise<CanonicalPlayerLookupResult> {
   const candidates = extractCanonicalPlayerCandidates(input);
-  const playerId =
+  const explicitPlayerId =
     input.match(
       /(?:\b(?:id|c[oó]digo|registro)\s*[:#]?\s*|#)\s*(\d{4,8})\b/i,
     )?.[1] ?? (/^\s*\d{4,8}\s*$/.test(input) ? input.trim() : undefined);
+  const playerId = explicitPlayerId ?? resolveCanonicalAliasId(input);
   if (!candidates.length && !playerId)
     return { status: 'not_a_player_query', matches: [] };
   const baseUrl = process.env.SUPABASE_URL;
