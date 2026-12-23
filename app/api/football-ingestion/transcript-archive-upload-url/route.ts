@@ -1,4 +1,4 @@
-﻿import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 
 import {
   createPresignedPutUrl,
@@ -59,9 +59,13 @@ export async function GET() {
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown';
+    const safeReason = /^backblaze_[a-z0-9_]+$/.test(reason)
+      ? reason
+      : 'unknown';
     return NextResponse.json(
-      { error: 'backblaze_upload_authorization_failed' },
+      { error: 'backblaze_upload_authorization_failed', reason: safeReason },
       { status: 503 },
     );
   }
