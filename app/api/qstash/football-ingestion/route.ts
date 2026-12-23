@@ -68,8 +68,14 @@ export async function POST(request: Request) {
       '/api/football-ingestion/backblaze-smoke?run=1',
       request.url,
     );
+    const bypassSecret =
+      process.env.VERCEL_AUTOMATION_BYPASS_SECRET ??
+      new URL(request.url).searchParams.get('x-vercel-protection-bypass');
     const smoke = await fetch(smokeUrl, {
-      headers: { Authorization: 'Bearer ' + localSecret },
+      headers: {
+        Authorization: 'Bearer ' + localSecret,
+        ...(bypassSecret ? { 'x-vercel-protection-bypass': bypassSecret } : {}),
+      },
       cache: 'no-store',
     });
     const result = await smoke
