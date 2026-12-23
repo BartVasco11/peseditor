@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
   createPresignedGetUrl,
@@ -11,6 +11,19 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
+
+function hasValidLocalIngestionSecret(request: Request): boolean {
+  const expected = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
+  const authorization = request.headers.get('authorization') ?? '';
+  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
+  if (!expected || !provided) return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const providedBytes = Buffer.from(provided, 'utf8');
+  return (
+    expectedBytes.length === providedBytes.length &&
+    timingSafeEqual(expectedBytes, providedBytes)
+  );
+}
 
 type B2Bucket = { id?: string; name?: string | null };
 type B2File = { fileId?: string; fileName?: string; contentLength?: number };
@@ -37,14 +50,13 @@ async function authorizeBackblaze(): Promise<B2Auth> {
     'https://api.backblazeb2.com/b2api/v4/b2_authorize_account',
     {
       headers: {
-        Authorization:
-          'Basic ' + Buffer.from(keyId + ':' + applicationKey).toString('base64'),
+        Authorization: `Basic ${Buffer.from(`${keyId}:${applicationKey}`).toString('base64')}`,
       },
       cache: 'no-store',
     },
   );
   if (!response.ok) {
-    throw new Error('backblaze_authorize_http_' + response.status);
+    throw new Error(`backblaze_authorize_http_${response.status}`);
   }
 
   const result = (await response.json()) as {
@@ -110,17 +122,18 @@ async function resolveBucketId(auth: B2Auth): Promise<string> {
 
   const listed = await postB2<{
     buckets?: Array<{ bucketId?: string; bucketName?: string }>;
-  }>(auth.apiUrl + '/b2api/v4/b2_list_buckets', auth.authorizationToken, {
+  }>(`${auth.apiUrl}/b2api/v4/b2_list_buckets`, auth.authorizationToken, {
     accountId: auth.accountId,
     bucketName: auth.configuredBucket,
   });
   if (!listed.ok) {
-    throw new Error('backblaze_list_buckets_http_' + listed.status);
+    throw new Error(`backblaze_list_buckets_http_${listed.status}`);
   }
   const bucket = listed.data?.buckets?.find(
     (item) => item.bucketName === auth.configuredBucket,
   );
-  if (!bucket?.bucketId) throw new Error('backblaze_configured_bucket_not_found');
+  if (!bucket?.bucketId)
+    throw new Error('backblaze_configured_bucket_not_found');
   return bucket.bucketId;
 }
 
@@ -130,13 +143,13 @@ async function listObject(
   objectKey: string,
 ): Promise<{ status: number; files: B2File[] }> {
   const result = await postB2<{ files?: B2File[] }>(
-    auth.apiUrl + '/b2api/v4/b2_list_file_names',
+    `${auth.apiUrl}/b2api/v4/b2_list_file_names`,
     auth.authorizationToken,
     { bucketId, prefix: objectKey, maxFileCount: 10 },
   );
   return {
     status: result.status,
-    files: result.ok ? result.data?.files ?? [] : [],
+    files: result.ok ? (result.data?.files ?? []) : [],
   };
 }
 
@@ -144,11 +157,14 @@ export async function GET(request: Request) {
   if (process.env.VERCEL_ENV === 'production') {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
-  if (!process.env.GLAVISTED_INDEX_SECRET) {
+  if (!process.env.PES_LOCAL_INGESTION_SECRET) {
     return NextResponse.json(
-      { error: 'preview_ingestion_secret_not_configured' },
+      { error: 'local_ingestion_secret_not_configured' },
       { status: 503 },
     );
+  }
+  if (!hasValidLocalIngestionSecret(request)) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   const params = new URL(request.url).searchParams;
@@ -228,14 +244,15 @@ export async function GET(request: Request) {
     });
     putStatus = putResponse.status;
     if (!putResponse.ok) {
-      throw new Error('backblaze_put_http_' + putResponse.status);
+      throw new Error(`backblaze_put_http_${putResponse.status}`);
     }
     uploaded = true;
 
     try {
       s3HeadFound = (await headBackblazeObject(objectKey)) !== null;
     } catch (error) {
-      s3HeadError = error instanceof Error ? error.message.slice(0, 200) : 'unknown';
+      s3HeadError =
+        error instanceof Error ? error.message.slice(0, 200) : 'unknown';
     }
 
     const s3DownloadUrl = createPresignedGetUrl({
@@ -257,12 +274,7 @@ export async function GET(request: Request) {
         .split('/')
         .map((segment) => encodeURIComponent(segment))
         .join('/');
-      const nativeUrl =
-        authorization.downloadUrl.replace(/\/$/, '') +
-        '/file/' +
-        encodeURIComponent(authorization.configuredBucket) +
-        '/' +
-        nativePath;
+      const nativeUrl = `${authorization.downloadUrl.replace(/\/$/, '')}/file/${encodeURIComponent(authorization.configuredBucket)}/${nativePath}`;
       const nativeDownload = await fetch(nativeUrl, {
         headers: { Authorization: authorization.authorizationToken },
         cache: 'no-store',
@@ -277,7 +289,7 @@ export async function GET(request: Request) {
     if (uploaded) {
       if (file?.fileId) {
         const deletion = await postB2(
-          authorization.apiUrl + '/b2api/v4/b2_delete_file_version',
+          `${authorization.apiUrl}/b2api/v4/b2_delete_file_version`,
           authorization.authorizationToken,
           { fileId: file.fileId, fileName: objectKey },
         ).catch(() => null);
