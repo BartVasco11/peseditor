@@ -64,6 +64,48 @@ test('canonical context explicitly prioritizes public.pes over the mirror', () =
   assert.match(context, /RUSSINHO/);
 });
 
+test('prefers exact canonical name over unrelated substring and jersey matches', async () => {
+  const oldUrl = process.env.SUPABASE_URL;
+  const oldKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const oldFetch = globalThis.fetch;
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'test-publishable-key';
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify([
+        { id: 4376, Name: 'PELLISSIER', 'Name on Shirt': 'PELLISSIER' },
+        { id: 7781, Name: 'YOHANN PELÉ', 'Name on Shirt': 'PELE' },
+        { id: 37535, Name: 'ABEDI PELÉ', 'Name on Shirt': 'ABEDI PELE' },
+        {
+          id: 42898,
+          Name: 'PELÉ',
+          'Name on Shirt': 'PELE',
+          Nationality: 'Brazil',
+        },
+      ]),
+      { status: 200 },
+    )) as typeof fetch;
+  try {
+    const { searchCanonicalPlayers } = await import(
+      '../lib/ai/canonical-player-lookup'
+    );
+    const result = await searchCanonicalPlayers(
+      'What were the main technical traits of Pele at his peak?',
+    );
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matches.length, 1);
+    assert.equal(result.matches[0]?.id, 42898);
+    assert.equal(result.matches[0]?.Name, 'PELÉ');
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldUrl === undefined)
+      Reflect.deleteProperty(process.env, 'SUPABASE_URL');
+    else process.env.SUPABASE_URL = oldUrl;
+    if (oldKey === undefined)
+      Reflect.deleteProperty(process.env, 'SUPABASE_PUBLISHABLE_KEY');
+    else process.env.SUPABASE_PUBLISHABLE_KEY = oldKey;
+  }
+});
 test('unavailable lookup is not represented as an absent player', () => {
   const context = formatCanonicalPlayerContext({
     status: 'unavailable',

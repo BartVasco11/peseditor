@@ -308,7 +308,7 @@ export async function searchCanonicalPlayers(
   if (successfulQueries === 0 || (found.size === 0 && failedQueries))
     return { status: 'unavailable', matches: [] };
 
-  const matches = [...found.values()]
+  const rankedMatches = [...found.values()]
     .map((record) => ({
       record,
       score:
@@ -321,9 +321,21 @@ export async function searchCanonicalPlayers(
       (a, b) =>
         b.score - a.score ||
         String(a.record.Name).localeCompare(String(b.record.Name)),
-    )
-    .slice(0, 5)
-    .map(({ record }) => record);
+    );
+  const exactNameMatches = rankedMatches.filter(({ record }) =>
+    candidates.some(
+      (candidate) =>
+        normalize(String(record.Name ?? '')) === normalize(candidate),
+    ),
+  );
+  const selectedMatches = playerId
+    ? rankedMatches
+        .filter(({ record }) => String(record.id ?? '') === playerId)
+        .slice(0, 1)
+    : exactNameMatches.length
+      ? exactNameMatches.slice(0, 2)
+      : rankedMatches.filter(({ score }) => score === 75).slice(0, 1);
+  const matches = selectedMatches.map(({ record }) => record);
   return { status: matches.length ? 'matched' : 'not_found', matches };
 }
 
