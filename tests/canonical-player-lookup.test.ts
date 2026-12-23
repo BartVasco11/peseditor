@@ -22,6 +22,23 @@ test('extracts a properly-cased multiword historical player name', () => {
   );
 });
 
+test('does not treat PES 2013 attributes as canonical player names', () => {
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Qual é a função do atributo Ball Control no PES 2013?',
+    ),
+    [],
+  );
+});
+
+test('keeps the player name when a question also mentions a PES attribute', () => {
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Qual é o Ball Control de Pelé no PES 2013?',
+    ),
+    ['Pelé'],
+  );
+});
 test('canonical context explicitly prioritizes public.pes over the mirror', () => {
   const context = formatCanonicalPlayerContext({
     status: 'matched',

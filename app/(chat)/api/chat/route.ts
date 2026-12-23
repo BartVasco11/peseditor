@@ -194,6 +194,8 @@ export async function POST(request: Request) {
       JSON.stringify({ model: selectedChatModel, ...contextBudget }),
     );
 
+    let completedStepCount = 0;
+
     const stream = createUIMessageStream({
       execute: ({ writer: dataStream }) => {
         const result = streamText({
@@ -225,6 +227,27 @@ export async function POST(request: Request) {
           experimental_telemetry: {
             isEnabled: isProductionEnvironment,
             functionId: 'stream-text',
+          },
+          onStepFinish: ({
+            usage,
+            finishReason: stepFinishReason,
+            toolCalls,
+            toolResults,
+          }) => {
+            completedStepCount += 1;
+            console.info(
+              '[pes-chat-context-step-usage]',
+              JSON.stringify({
+                model: selectedChatModel,
+                stepNumber: completedStepCount,
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                totalTokens: usage.totalTokens,
+                toolCallCount: toolCalls.length,
+                toolResultCount: toolResults.length,
+                finishReason: stepFinishReason,
+              }),
+            );
           },
           onFinish: ({ totalUsage, finishReason }) => {
             console.info(
