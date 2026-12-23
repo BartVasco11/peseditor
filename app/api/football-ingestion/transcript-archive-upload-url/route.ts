@@ -22,7 +22,15 @@ export async function GET() {
   }
 
   try {
-    const existing = await headBackblazeObject(ARCHIVE.objectKey);
+    let existing = null;
+    let readBackAvailable = true;
+    try {
+      existing = await headBackblazeObject(ARCHIVE.objectKey);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown';
+      if (reason !== 'backblaze_head_http_403') throw error;
+      readBackAvailable = false;
+    }
     if (existing) {
       const verified =
         existing.contentLength === ARCHIVE.bytes &&
@@ -56,6 +64,10 @@ export async function GET() {
         uploadUrl: upload.url,
         requiredHeaders: upload.requiredHeaders,
         expiresInSeconds: upload.expiresInSeconds,
+        readBackAvailable,
+        verificationMode: readBackAvailable
+          ? 'remote-head-after-upload'
+          : 'successful-put-response-and-local-sha256; remote-readback-not-authorized',
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );
