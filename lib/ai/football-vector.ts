@@ -1261,6 +1261,7 @@ async function searchMistralVectorCollection(
 }
 
 async function searchWeaviateVectorCollection(
+  query: string,
   queryVector: number[],
   limit: number,
   config: VectorConfig,
@@ -1283,16 +1284,19 @@ async function searchWeaviateVectorCollection(
         sourceTiers?: string[];
         captureCompleteness?: string;
       };
-      metadata?: { distance?: number };
+      metadata?: { score?: number; distance?: number; explainScore?: string };
     }>;
-  }>(`${config.weaviateUrl}/v1/search/${WEAVIATE_CLASS}/near-vector`, {
+  }>(config.weaviateUrl + '/v1/search/' + WEAVIATE_CLASS + '/hybrid', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${config.weaviateKey}`,
+      Authorization: 'Bearer ' + config.weaviateKey,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
+      query,
       vector: queryVector,
+      alpha: 0.55,
+      fusionType: 'relativeScore',
       limit,
       where: {
         operator: 'And',
@@ -1314,6 +1318,7 @@ async function searchWeaviateVectorCollection(
           },
         ],
       },
+      queryProperties: ['chunkText'],
       returnProperties: [
         'chunkId',
         'chunkIndex',
@@ -1325,7 +1330,7 @@ async function searchWeaviateVectorCollection(
         'sourceTiers',
         'captureCompleteness',
       ],
-      returnMetadata: ['distance'],
+      returnMetadata: ['score'],
     }),
   });
 
@@ -1334,7 +1339,7 @@ async function searchWeaviateVectorCollection(
     const content = properties.chunkText?.trim();
     const chunkId = properties.chunkId ?? item.id;
     if (!content || !chunkId) return [];
-    const distance = Number(item.metadata?.distance ?? 1);
+    const score = Number(item.metadata?.score ?? 0);
     return [
       {
         chunk_id: chunkId,
@@ -1361,13 +1366,12 @@ async function searchWeaviateVectorCollection(
           typeof properties.captureCompleteness === 'string'
             ? properties.captureCompleteness
             : null,
-        score: Number.isFinite(distance) ? 1 / (1 + Math.max(0, distance)) : 0,
+        score: Number.isFinite(score) ? score : 0,
         source: 'weaviate' as const,
       },
     ];
   });
 }
-
 export async function searchFootballVectors(
   query: string,
   limit = 5,
@@ -1446,6 +1450,7 @@ export async function searchFootballVectors(
   if (cohereQueryVector && config.weaviateUrl && config.weaviateKey) {
     tasks.push(
       searchWeaviateVectorCollection(
+        query,
         cohereQueryVector,
         safeLimit,
         config,
@@ -1462,6 +1467,7 @@ export async function searchFootballVectors(
   ) {
     tasks.push(
       searchWeaviateVectorCollection(
+        query,
         queryVector,
         safeLimit,
         config,
