@@ -20,7 +20,7 @@ const CHUNK_SIZE = 1500;
 const CHUNK_OVERLAP = 180;
 const QDRANT_COLLECTION = 'football_knowledge_v1';
 const QDRANT_GAME_KNOWLEDGE_COLLECTION = 'pes_game_knowledge';
-const PINECONE_NAMESPACE = 'dt04-current';
+const PINECONE_NAMESPACE = 'game-knowledge';
 const WEAVIATE_CLASS = 'FootballKnowledgeIndex';
 
 type EmbeddingTask = 'retrieval.passage' | 'retrieval.query';
