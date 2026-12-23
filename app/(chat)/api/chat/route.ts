@@ -38,6 +38,7 @@ import type { ChatMessage } from '@/lib/types';
 import type { ChatModel } from '@/lib/ai/models';
 import type { VisibilityType } from '@/components/visibility-selector';
 import { searchFootballKnowledge } from '@/lib/ai/football-rag';
+import { measureChatContextBudget } from '@/lib/ai/context-budget';
 import {
   formatCanonicalPlayerContext,
   searchCanonicalPlayers,
@@ -175,15 +176,30 @@ export async function POST(request: Request) {
     const streamId = generateUUID();
     await createStreamId({ streamId, chatId: id });
 
+    const baseSystemPrompt = systemPrompt({ selectedChatModel, requestHints });
+    const systemMessage =
+      baseSystemPrompt + canonicalPlayerContext + footballContext;
+    const modelMessages = convertToModelMessages(uiMessages);
+    const contextBudget = measureChatContextBudget({
+      baseSystemPrompt,
+      canonicalPlayerContext,
+      footballContext,
+      modelMessages,
+      historyMessageCount: messagesFromDb.length,
+      currentMessageChars: currentUserText.length,
+      ragChunkCount: footballChunks.length,
+    });
+    console.info(
+      '[pes-chat-context-budget]',
+      JSON.stringify({ model: selectedChatModel, ...contextBudget }),
+    );
+
     const stream = createUIMessageStream({
       execute: ({ writer: dataStream }) => {
         const result = streamText({
           model: myProvider.languageModel(selectedChatModel),
-          system:
-            systemPrompt({ selectedChatModel, requestHints }) +
-            canonicalPlayerContext +
-            footballContext,
-          messages: convertToModelMessages(uiMessages),
+          system: systemMessage,
+          messages: modelMessages,
           stopWhen: stepCountIs(5),
           toolChoice:
             selectedChatModel === 'chat-model-reasoning' ? 'none' : 'auto',
