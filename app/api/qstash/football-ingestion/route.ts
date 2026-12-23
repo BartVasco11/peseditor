@@ -1,5 +1,10 @@
 import { Receiver } from '@upstash/qstash';
-import { searchFootballVectors } from '@/lib/ai/football-vector';
+import { createHash } from 'node:crypto';
+import {
+  indexFootballDocumentVectors,
+  searchFootballVectors,
+} from '@/lib/ai/football-vector';
+import { normalizeFootballDocument } from '@/lib/ingestion/football-document';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -79,6 +84,180 @@ export async function POST(request: Request) {
     );
   }
 
+  if (message.event === 'pinecone-crud-smoke') {
+    const requestId = (message.requestId ?? 'pes-pinecone-smoke')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 80);
+    const content =
+      'PES CRUD temporary Pinecone integration verification. Request ' +
+      requestId +
+      '. This synthetic record validates the application embedding, Pinecone upsert, vector query, and cleanup pipeline. It is not a football fact and must not be retained as corpus content.';
+    const document = normalizeFootballDocument({
+      sourceUrl:
+        'https://peseditor.vercel.app/integration-smoke/pinecone/' + requestId,
+      sourceProvider: 'manual',
+      title: 'Temporary PES CRUD Pinecone integration test ' + requestId,
+      content,
+      language: 'en',
+      corpus: 'football_games',
+      sourceKind: 'pes_crud_pinecone_smoke_test',
+      collectedAt: new Date().toISOString(),
+      curation: {
+        reviewStatus: 'approved_for_ingestion',
+        reliability: 'low',
+        sourceTiers: ['synthetic_test'],
+        sourceParagraphs: [],
+        reviewFlags: [],
+        captureMethod: 'automated_integration_smoke_test',
+        curatorialUse:
+          'Temporary provider verification only; delete immediately after query.',
+      },
+    });
+    const stableId = (value: string) => {
+      const hex = createHash('sha256')
+        .update(value)
+        .digest('hex')
+        .slice(0, 32)
+        .split('');
+      hex[12] = '5';
+      hex[16] = ((Number.parseInt(hex[16], 16) & 3) | 8).toString(16);
+      const raw = hex.join('');
+      return (
+        raw.slice(0, 8) +
+        '-' +
+        raw.slice(8, 12) +
+        '-' +
+        raw.slice(12, 16) +
+        '-' +
+        raw.slice(16, 20) +
+        '-' +
+        raw.slice(20)
+      );
+    };
+    const pineconeHost = (process.env.PINECONE_PES_DT04_HOST ?? '')
+      .replace(/\/+$/, '')
+      .replace(/^([^h])/, 'https://$1');
+    const pineconeKey = process.env.PINECONE_API_KEY;
+    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\/+$/, '');
+    const weaviateKey = process.env.WEAVIATE_API_KEY;
+    const ids = Array.from(
+      { length: 1 },
+      (_, index) => document.documentId + ':' + index,
+    );
+    let indexed: Awaited<
+      ReturnType<typeof indexFootballDocumentVectors>
+    > | null = null;
+    let queryResults: Awaited<ReturnType<typeof searchFootballVectors>> = [];
+    let operationError: string | null = null;
+    let pineconeDeleteStatus: number | null = null;
+    let pineconeFetchStatus: number | null = null;
+    let pineconeAbsentAfterDelete = false;
+    let weaviateDeleteStatus: number | null = null;
+    let weaviateAbsentAfterDelete = false;
+    try {
+      indexed = await indexFootballDocumentVectors(document);
+      if (!indexed.indexed || indexed.provider !== 'pinecone')
+        throw new Error('pinecone_ingestion_not_confirmed:' + indexed.reason);
+      queryResults = await searchFootballVectors(content, 5);
+      if (
+        !queryResults.some(
+          (item) => item.source === 'pinecone' && ids.includes(item.chunk_id),
+        )
+      )
+        throw new Error('pinecone_query_did_not_return_smoke_record');
+    } catch (error) {
+      operationError =
+        error instanceof Error
+          ? error.message.slice(0, 300)
+          : 'pinecone_smoke_failed';
+    } finally {
+      if (pineconeHost && pineconeKey) {
+        try {
+          const deleted = await fetch(pineconeHost + '/vectors/delete', {
+            method: 'POST',
+            headers: {
+              'Api-Key': pineconeKey,
+              'X-Pinecone-API-Version': '2025-04',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ ids, namespace: 'dt04-current' }),
+            cache: 'no-store',
+          });
+          pineconeDeleteStatus = deleted.status;
+          const fetched = await fetch(
+            pineconeHost +
+              '/vectors/fetch?ids=' +
+              encodeURIComponent(ids[0]) +
+              '&namespace=' +
+              encodeURIComponent('dt04-current'),
+            {
+              headers: {
+                'Api-Key': pineconeKey,
+                'X-Pinecone-API-Version': '2025-04',
+              },
+              cache: 'no-store',
+            },
+          );
+          pineconeFetchStatus = fetched.status;
+          const payload = (await fetched.json().catch(() => ({}))) as {
+            vectors?: Record<string, unknown>;
+          };
+          pineconeAbsentAfterDelete = fetched.ok && !payload.vectors?.[ids[0]];
+        } catch {
+          operationError ??= 'pinecone_cleanup_request_failed';
+        }
+      }
+      if (weaviateUrl && weaviateKey) {
+        try {
+          const id = stableId(document.documentId + ':0');
+          const base =
+            weaviateUrl + '/v1/objects/' + 'FootballKnowledgeIndex' + '/' + id;
+          const deleted = await fetch(base, {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer ' + weaviateKey },
+            cache: 'no-store',
+          });
+          weaviateDeleteStatus = deleted.status;
+          const checked = await fetch(base, {
+            headers: { Authorization: 'Bearer ' + weaviateKey },
+            cache: 'no-store',
+          });
+          weaviateAbsentAfterDelete = checked.status === 404;
+        } catch {
+          operationError ??= 'weaviate_cleanup_request_failed';
+        }
+      }
+    }
+    return NextResponse.json(
+      {
+        status: operationError ? 'failed' : 'passed',
+        ingestion: indexed
+          ? {
+              indexed: indexed.indexed,
+              provider: indexed.provider,
+              reason: indexed.reason,
+              chunks: indexed.chunks,
+              crossIndexed: indexed.crossIndexed ?? [],
+            }
+          : null,
+        query: {
+          totalMatches: queryResults.length,
+          pineconeMatches: queryResults.filter(
+            (item) => item.source === 'pinecone' && ids.includes(item.chunk_id),
+          ).length,
+        },
+        cleanup: {
+          pineconeDeleteStatus,
+          pineconeFetchStatus,
+          pineconeAbsentAfterDelete,
+          weaviateDeleteStatus,
+          weaviateAbsentAfterDelete,
+        },
+        error: operationError,
+      },
+      { status: operationError ? 503 : 200 },
+    );
+  }
   if (message.event === 'weaviate-hybrid-smoke') {
     const query = (
       message.query ?? 'historical football player attributes PES 2013'
