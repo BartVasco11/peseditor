@@ -45,6 +45,26 @@ test('ignores common sentence-opening verbs in attribute-only questions', () => 
     [],
   );
 });
+test('does not treat position, attribute, or historical-context questions as player names', () => {
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'O que significa SS e em que difere de CF?',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Quais atributos sao mais importantes para um lateral ofensivo e por que?',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Como o equalizador historico influencia jogadores de epocas antigas?',
+    ),
+    [],
+  );
+});
 test('keeps the player name when a question also mentions a PES attribute', () => {
   assert.deepEqual(
     extractCanonicalPlayerCandidates(

@@ -105,6 +105,8 @@ const STOPWORDS = new Set([
   'function',
   'meaning',
   'significado',
+  'significa',
+  'difere',
   'influencia',
   'influence',
   'brevemente',
@@ -201,7 +203,7 @@ const STOPWORDS = new Set([
 ]);
 
 const PLAYER_INTENT =
-  /\b(jogador(?:a|es)?|player|futebolista|atleta|ficha|recriar|recriacao|atributos|base canonica|registro)\b/i;
+  /\b(jogador(?:a)?|player|futebolista|atleta|ficha|recriar|recriacao|base canonica|registro)\b/i;
 
 function normalize(value: string) {
   return value
