@@ -13,7 +13,13 @@ export async function middleware(request: NextRequest) {
     return new Response('pong', { status: 200 });
   }
 
-  if (pathname.startsWith('/api/auth') || pathname === '/guest-signin') {
+  if (
+    pathname.startsWith('/api/auth') ||
+    pathname === '/guest-signin' ||
+    pathname === '/api/qstash/football-ingestion' ||
+    pathname === '/api/football-ingestion/backblaze-smoke' ||
+    pathname === '/api/football-ingestion/glavisted-index'
+  ) {
     return NextResponse.next();
   }
 
