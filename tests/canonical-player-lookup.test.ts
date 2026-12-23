@@ -31,6 +31,20 @@ test('does not treat PES 2013 attributes as canonical player names', () => {
   );
 });
 
+test('ignores common sentence-opening verbs in attribute-only questions', () => {
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Explique brevemente o atributo Ball Control no PES 2013.',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    extractCanonicalPlayerCandidates(
+      'Como esse atributo influencia o primeiro toque e a recepcao da bola?',
+    ),
+    [],
+  );
+});
 test('keeps the player name when a question also mentions a PES attribute', () => {
   assert.deepEqual(
     extractCanonicalPlayerCandidates(
