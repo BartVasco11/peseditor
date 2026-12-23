@@ -16,7 +16,7 @@ test('extracts RUSSINHO from a Portuguese player question', () => {
 test('extracts a properly-cased multiword historical player name', () => {
   assert.deepEqual(
     extractCanonicalPlayerCandidates(
-      'Encontre Zinedine Zidane na base canÃ´nica',
+      'Encontre Zinedine Zidane na base canônica',
     ),
     ['Zinedine', 'Zidane'],
   );
@@ -29,6 +29,7 @@ test('canonical context explicitly prioritizes public.pes over the mirror', () =
   });
   assert.match(context, /public\.pes/);
   assert.match(context, /public\.players/);
+  assert.match(context, /read-only compatibility mirror/);
   assert.match(context, /RUSSINHO/);
 });
 
@@ -81,7 +82,8 @@ test('queries only canonical public.pes and returns the exact RUSSINHO row', asy
     assert.equal(result.matches[0]?.Name, 'RUSSINHO');
     assert.equal(result.matches[0]?.Nationality, 'Brazil');
     assert.ok(requestedUrl.includes('/rest/v1/pes?'));
-    assert.match(requestedUrl, /Name=ilike/);
+    assert.match(requestedUrl, /or=/);
+    assert.match(requestedUrl, /Name\+on\+Shirt/);
     assert.equal(new Headers(requestedHeaders).has('authorization'), false);
   } finally {
     globalThis.fetch = previousFetch;
