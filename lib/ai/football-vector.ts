@@ -1,8 +1,13 @@
-import 'server-only';
+﻿import 'server-only';
 
 import { createHash } from 'node:crypto';
 
 import type { NormalizedFootballDocument } from '../ingestion/football-document';
+import {
+  ProviderCooldownRegistry,
+  VectorProviderHttpError,
+  parseRetryAfterMs,
+} from './provider-health';
 
 const EMBEDDING_MODEL = 'jina-embeddings-v3';
 const COHERE_EMBEDDING_MODEL = 'embed-multilingual-v3.0';
@@ -63,6 +68,40 @@ type VectorConfig = {
   weaviateKey?: string;
 };
 
+const providerCooldowns = new ProviderCooldownRegistry();
+
+function providerCanBeCalled(provider: string) {
+  return providerCooldowns.canCall(provider);
+}
+
+function recordProviderFailure(provider: string, error: unknown) {
+  const status = error instanceof VectorProviderHttpError ? error.status : null;
+  const retryAfterMs =
+    error instanceof VectorProviderHttpError ? error.retryAfterMs : null;
+  const cooldownMs = providerCooldowns.recordFailure(
+    provider,
+    status,
+    retryAfterMs,
+  );
+  console.warn(
+    '[pes-rag-provider-cooldown]',
+    JSON.stringify({
+      provider,
+      status,
+      cooldownMs,
+      reason:
+        status === 402
+          ? 'billing_or_quota'
+          : status === 429
+            ? 'rate_limited'
+            : status === 401 || status === 403
+              ? 'authentication_or_permission'
+              : status !== null && status >= 500
+                ? 'provider_server_error'
+                : 'network_or_unknown',
+    }),
+  );
+}
 function normalizeBaseUrl(value?: string) {
   const trimmed = value?.trim().replace(/\/+$/, '');
   if (!trimmed) return undefined;
@@ -119,15 +158,11 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500);
-    throw new Error(
-      `Vector provider request failed (${response.status}): ${detail}`,
-    );
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
+    throw new VectorProviderHttpError(response.status, retryAfterMs);
   }
-
   return (await response.json()) as T;
 }
-
 async function embed(
   texts: string[],
   task: EmbeddingTask,
@@ -1340,25 +1375,31 @@ export async function searchFootballVectors(
   const config = getConfig();
   const safeLimit = Math.min(10, Math.max(1, Math.floor(limit)));
   let mistralQueryVector: number[] | null = null;
-  if (config.mistralKey) {
+  if (config.mistralKey && providerCanBeCalled('mistral')) {
     try {
       [mistralQueryVector] = await embedMistral([query]);
     } catch (error) {
+      recordProviderFailure('mistral', error);
       console.error(
         'Mistral vector retrieval failed.',
-        error instanceof Error ? error.message : 'Unknown Mistral error.',
+        error instanceof VectorProviderHttpError
+          ? `HTTP ${error.status}`
+          : 'network_or_unknown',
       );
     }
   }
 
   let cohereQueryVector: number[] | null = null;
-  if (config.cohereKey) {
+  if (config.cohereKey && providerCanBeCalled('cohere')) {
     try {
       [cohereQueryVector] = await embedCohere([query], 'retrieval.query');
     } catch (error) {
+      recordProviderFailure('cohere', error);
       console.error(
         'Cohere vector retrieval failed.',
-        error instanceof Error ? error.message : 'Unknown Cohere error.',
+        error instanceof VectorProviderHttpError
+          ? `HTTP ${error.status}`
+          : 'network_or_unknown',
       );
     }
   }
@@ -1380,13 +1421,16 @@ export async function searchFootballVectors(
   }
 
   let queryVector: number[] | null = null;
-  if (config.jinaKey) {
+  if (config.jinaKey && providerCanBeCalled('jina')) {
     try {
       [queryVector] = await embed([query], 'retrieval.query');
     } catch (error) {
+      recordProviderFailure('jina', error);
       console.error(
         'Jina vector retrieval failed.',
-        error instanceof Error ? error.message : 'Unknown Jina error.',
+        error instanceof VectorProviderHttpError
+          ? `HTTP ${error.status}`
+          : 'network_or_unknown',
       );
     }
   }
@@ -1414,7 +1458,7 @@ export async function searchFootballVectors(
     queryVector &&
     config.weaviateUrl &&
     config.weaviateKey &&
-    !config.cohereKey
+    !cohereQueryVector
   ) {
     tasks.push(
       searchWeaviateVectorCollection(
@@ -1687,7 +1731,10 @@ export async function searchFootballVectors(
 
   console.info('Football vector retrieval summary.', {
     providerCounts: Object.fromEntries(
-      [...bySource.entries()].map(([source, matches]) => [source, matches.length]),
+      [...bySource.entries()].map(([source, matches]) => [
+        source,
+        matches.length,
+      ]),
     ),
     mistralConfigured: Boolean(config.mistralKey),
     qdrantConfigured: Boolean(config.qdrantUrl && config.qdrantKey),

@@ -1,4 +1,4 @@
-import {
+﻿import {
   convertToModelMessages,
   createUIMessageStream,
   JsonToSseTransformStream,
@@ -187,7 +187,15 @@ export async function POST(request: Request) {
       footballContext,
       modelMessages: allModelMessages,
     });
-    const modelMessages = trimmedHistory.modelMessages;
+    const rollingSummaryMessage = trimmedHistory.rollingSummary
+      ? {
+          role: 'user' as const,
+          content: `Contexto anterior para continuidade, não é uma nova solicitação:\n${trimmedHistory.rollingSummary}`,
+        }
+      : null;
+    const modelMessages = rollingSummaryMessage
+      ? [rollingSummaryMessage, ...trimmedHistory.modelMessages]
+      : trimmedHistory.modelMessages;
     const systemMessage =
       baseSystemPrompt + canonicalPlayerContext + footballContext;
     const contextBudget = measureChatContextBudget({
@@ -200,6 +208,7 @@ export async function POST(request: Request) {
       historyBudgetLimit: trimmedHistory.maxEstimatedInputTokens,
       currentMessageChars: currentUserText.length,
       ragChunkCount: footballChunks.length,
+      rollingSummaryChars: trimmedHistory.rollingSummary.length,
     });
     console.info(
       '[pes-chat-context-budget]',
