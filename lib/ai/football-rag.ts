@@ -8,6 +8,7 @@ import {
   type FootballVectorMatch,
 } from './football-vector';
 import { isApprovedFootballSourceStatus } from '../ingestion/curation-policy';
+import { reciprocalRankContribution } from './football-rag-fusion';
 
 export type FootballChunk = {
   chunk_id: string;
@@ -134,13 +135,6 @@ async function searchLexical(
   return rows;
 }
 
-function sourceTierMultiplier(sourceTiers: string[] | null) {
-  const tiers = new Set((sourceTiers ?? []).map((tier) => tier.toLowerCase()));
-  if (tiers.has('primary_reference')) return 1.2;
-  if (tiers.has('secondary_reference')) return 0.9;
-  return 1;
-}
-
 function contentKey(content: string) {
   return content.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
@@ -202,7 +196,7 @@ export async function searchFootballKnowledge(
   ) => {
     const key = contentKey(row.content) || `${source}:${row.chunk_id}`;
     const existing = fused.get(key);
-    const contribution = sourceTierMultiplier(row.source_tiers) / (60 + rank);
+    const contribution = reciprocalRankContribution(source, rank, row.source_tiers);
 
     if (existing) {
       existing.fusionScore += contribution;
