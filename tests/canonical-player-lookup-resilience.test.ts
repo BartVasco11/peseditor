@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { searchCanonicalPlayers } from '../lib/ai/canonical-player-lookup';
 
@@ -39,7 +39,7 @@ test('does not report not_found when one candidate query fails', async () => {
       : new Response('[]', { status: 200 });
   }) as typeof fetch;
   const result = await searchCanonicalPlayers('O jogador Zinedine Zidane');
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   assert.equal(result.status, 'unavailable');
 });
 

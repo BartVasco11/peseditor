@@ -141,11 +141,14 @@ export function extractCanonicalPlayerCandidates(input: string): string[] {
   const usable = tokens.filter((token) => !STOPWORDS.has(normalize(token)));
   if (!usable.length) return [];
   const candidates: string[] = [];
-  for (const token of usable) {
-    if (/^[A-Z].{2,}$/u.test(token)) candidates.push(token);
-  }
-  if (PLAYER_INTENT.test(input) || tokens.length <= 4)
+  const properTokens = usable.filter((token) => /^[A-Z].{2,}$/u.test(token));
+  candidates.push(...properTokens);
+  if (properTokens.length > 1) candidates.push(properTokens.join(' '));
+  const hasPlayerIntent = PLAYER_INTENT.test(input);
+  if (hasPlayerIntent || tokens.length <= 4) {
     candidates.push(...usable);
+    if (usable.length > 1) candidates.push(usable.join(' '));
+  }
   return [...new Set(candidates.map((name) => name.trim()).filter(Boolean))]
     .sort((a, b) => b.length - a.length)
     .slice(0, 5);

@@ -18,7 +18,7 @@ test('extracts a properly-cased multiword historical player name', () => {
     extractCanonicalPlayerCandidates(
       'Encontre Zinedine Zidane na base canônica',
     ),
-    ['Zinedine', 'Zidane'],
+    ['Zinedine Zidane', 'Zinedine', 'Zidane'],
   );
 });
 
