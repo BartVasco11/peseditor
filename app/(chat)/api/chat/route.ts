@@ -226,6 +226,20 @@ export async function POST(request: Request) {
             isEnabled: isProductionEnvironment,
             functionId: 'stream-text',
           },
+          onFinish: ({ totalUsage, finishReason }) => {
+            console.info(
+              '[pes-chat-context-usage]',
+              JSON.stringify({
+                model: selectedChatModel,
+                estimatedInputTokens: contextBudget.estimatedInputTokens,
+                inputTokens: totalUsage.inputTokens,
+                outputTokens: totalUsage.outputTokens,
+                totalTokens: totalUsage.totalTokens,
+                reasoningTokens: totalUsage.reasoningTokens,
+                finishReason,
+              }),
+            );
+          },
         });
 
         result.consumeStream();
