@@ -38,7 +38,10 @@ import type { ChatMessage } from '@/lib/types';
 import type { ChatModel } from '@/lib/ai/models';
 import type { VisibilityType } from '@/components/visibility-selector';
 import { searchFootballKnowledge } from '@/lib/ai/football-rag';
-import { measureChatContextBudget } from '@/lib/ai/context-budget';
+import {
+  measureChatContextBudget,
+  trimModelMessagesToEstimatedBudget,
+} from '@/lib/ai/context-budget';
 import {
   formatCanonicalPlayerContext,
   searchCanonicalPlayers,
@@ -177,15 +180,24 @@ export async function POST(request: Request) {
     await createStreamId({ streamId, chatId: id });
 
     const baseSystemPrompt = systemPrompt({ selectedChatModel, requestHints });
+    const allModelMessages = convertToModelMessages(uiMessages);
+    const trimmedHistory = trimModelMessagesToEstimatedBudget({
+      baseSystemPrompt,
+      canonicalPlayerContext,
+      footballContext,
+      modelMessages: allModelMessages,
+    });
+    const modelMessages = trimmedHistory.modelMessages;
     const systemMessage =
       baseSystemPrompt + canonicalPlayerContext + footballContext;
-    const modelMessages = convertToModelMessages(uiMessages);
     const contextBudget = measureChatContextBudget({
       baseSystemPrompt,
       canonicalPlayerContext,
       footballContext,
       modelMessages,
       historyMessageCount: messagesFromDb.length,
+      historyMessagesDropped: trimmedHistory.droppedMessageCount,
+      historyBudgetLimit: trimmedHistory.maxEstimatedInputTokens,
       currentMessageChars: currentUserText.length,
       ragChunkCount: footballChunks.length,
     });

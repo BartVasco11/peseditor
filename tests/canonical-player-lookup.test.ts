@@ -106,6 +106,27 @@ test('prefers exact canonical name over unrelated substring and jersey matches',
     else process.env.SUPABASE_PUBLISHABLE_KEY = oldKey;
   }
 });
+test('compacts canonical rows while preserving attributes and active card IDs', () => {
+  const context = formatCanonicalPlayerContext({
+    status: 'matched',
+    matches: [
+      {
+        id: 42898,
+        Name: 'PELÉ',
+        Attack: 99,
+        'P03 Trickster': '1',
+        'P04 Darting Run': 1,
+        'P05 Mazing Run': '0',
+        wiki_en_url: 'https://example.invalid/wiki',
+      },
+    ],
+  });
+  assert.match(context, /"Attack":99/);
+  assert.match(context, /"ActiveCards":\["P03","P04"\]/);
+  assert.doesNotMatch(context, /P03 Trickster/);
+  assert.doesNotMatch(context, /wiki_en_url/);
+  assert.match(context, /cards not listed are inactive/);
+});
 test('unavailable lookup is not represented as an absent player', () => {
   const context = formatCanonicalPlayerContext({
     status: 'unavailable',

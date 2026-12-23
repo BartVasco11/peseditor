@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { measureChatContextBudget } from '../lib/ai/context-budget';
+import {
+  measureChatContextBudget,
+  trimModelMessagesToEstimatedBudget,
+} from '../lib/ai/context-budget';
 
 test('measures chat context components without exposing message contents', () => {
   const metrics = measureChatContextBudget({
@@ -31,4 +34,25 @@ test('measures chat context components without exposing message contents', () =>
     Math.ceil(metrics.totalCharacters / 3),
   );
   assert.equal(JSON.stringify(metrics).includes('private prompt text'), false);
+});
+
+test('trims only oldest complete turns and preserves the current user message', () => {
+  const messages = [
+    { role: 'user', content: 'a'.repeat(600) },
+    { role: 'assistant', content: 'b'.repeat(600) },
+    { role: 'user', content: 'c'.repeat(600) },
+    { role: 'assistant', content: 'd'.repeat(600) },
+    { role: 'user', content: 'current prompt' },
+  ];
+  const result = trimModelMessagesToEstimatedBudget({
+    baseSystemPrompt: 's'.repeat(600),
+    canonicalPlayerContext: '',
+    footballContext: '',
+    modelMessages: messages,
+    maxEstimatedInputTokens: 900,
+  });
+  assert.equal(result.droppedMessageCount, 2);
+  assert.equal(result.modelMessages.length, 3);
+  assert.equal(result.modelMessages.at(-1)?.content, 'current prompt');
+  assert.ok(result.estimatedInputTokens <= 900);
 });
