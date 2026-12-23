@@ -1,4 +1,4 @@
-﻿export class VectorProviderHttpError extends Error {
+export class VectorProviderHttpError extends Error {
   constructor(
     readonly status: number,
     readonly retryAfterMs: number | null,

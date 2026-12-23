@@ -22,12 +22,25 @@ export type BackblazeObjectHead = {
   sha256: string | null;
 };
 
-function getBackblazeConfig(): BackblazeConfig {
+function getBackblazeConfig(
+  access: 'read' | 'write' = 'write',
+): BackblazeConfig {
   const endpointValue = process.env.BACKBLAZE_B2_ENDPOINT;
   const region = process.env.BACKBLAZE_B2_REGION;
   const bucket = process.env.BACKBLAZE_B2_BUCKET;
-  const keyId = process.env.BACKBLAZE_B2_KEY_ID;
-  const applicationKey = process.env.BACKBLAZE_B2_APPLICATION_KEY;
+  const writeKeyId = process.env.BACKBLAZE_B2_KEY_ID;
+  const writeApplicationKey = process.env.BACKBLAZE_B2_APPLICATION_KEY;
+  const readKeyId = process.env.BACKBLAZE_B2_READ_KEY_ID;
+  const readApplicationKey = process.env.BACKBLAZE_B2_READ_APPLICATION_KEY;
+
+  if (access === 'read' && Boolean(readKeyId) !== Boolean(readApplicationKey)) {
+    throw new Error('backblaze_b2_read_key_incomplete');
+  }
+
+  const useReadKey =
+    access === 'read' && Boolean(readKeyId && readApplicationKey);
+  const keyId = useReadKey ? readKeyId : writeKeyId;
+  const applicationKey = useReadKey ? readApplicationKey : writeApplicationKey;
 
   if (!endpointValue || !region || !bucket || !keyId || !applicationKey) {
     throw new Error('backblaze_b2_not_configured');
@@ -199,7 +212,7 @@ export function createPresignedGetUrl(input: {
   objectKey: string;
   expiresInSeconds?: number;
 }) {
-  const config = getBackblazeConfig();
+  const config = getBackblazeConfig('read');
   const objectKey = validateBackblazeObjectKey(input.objectKey);
   const expiresInSeconds = input.expiresInSeconds ?? 900;
 
@@ -299,7 +312,7 @@ export async function deleteBackblazeObject(
 export async function headBackblazeObject(
   objectKey: string,
 ): Promise<BackblazeObjectHead | null> {
-  const config = getBackblazeConfig();
+  const config = getBackblazeConfig('read');
   const path = objectPath(config, objectKey);
   const url = config.endpoint.origin + path;
   const amzDate = amzTimestamp();
@@ -348,5 +361,44 @@ export async function headBackblazeObject(
     contentLength: Number(response.headers.get('content-length') ?? 0),
     contentType: response.headers.get('content-type'),
     sha256: response.headers.get('x-amz-meta-sha256'),
+  };
+}
+
+export async function verifyBackblazeObject(input: {
+  objectKey: string;
+  expectedSha256: string;
+  expectedContentLength?: number;
+}) {
+  if (!/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
+    throw new Error('backblaze_sha256_invalid');
+  }
+
+  const response = await fetch(
+    createPresignedGetUrl({
+      objectKey: input.objectKey,
+      expiresInSeconds: 600,
+    }),
+    {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(120_000),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`backblaze_download_http_${response.status}`);
+  }
+
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const contentLengthMatches =
+    input.expectedContentLength === undefined
+      ? null
+      : bytes.byteLength === input.expectedContentLength;
+
+  return {
+    contentLength: bytes.byteLength,
+    sha256,
+    sha256Matches: sha256 === input.expectedSha256.toLowerCase(),
+    contentLengthMatches,
   };
 }

@@ -1,4 +1,4 @@
-﻿export type ChatContextBudgetInput = {
+export type ChatContextBudgetInput = {
   baseSystemPrompt: string;
   canonicalPlayerContext: string;
   footballContext: string;
