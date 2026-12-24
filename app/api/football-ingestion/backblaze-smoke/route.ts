@@ -149,7 +149,10 @@ export async function GET(request: Request) {
     createdAt: new Date().toISOString(),
   });
   const sha256 = createHash('sha256').update(body).digest('hex');
-  const prefix = (authorization.namePrefix ?? 'pes-cerebro/').replace(/\\/?$/, '/');
+  const configuredPrefix = authorization.namePrefix ?? 'pes-cerebro/';
+  const prefix = configuredPrefix.endsWith('/')
+    ? configuredPrefix
+    : configuredPrefix + '/';
   const objectKey = `${prefix}healthchecks/smoke-tests/${sha256}.json`;
   const contentLength = Buffer.byteLength(body);
 
