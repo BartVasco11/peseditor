@@ -15,7 +15,7 @@ export const maxDuration = 30;
 function hasValidLocalIngestionSecret(request: Request): boolean {
   const expected = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
   const authorization = request.headers.get('authorization') ?? '';
-  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
+  const provided = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
   if (!expected || !provided) return false;
   const expectedBytes = Buffer.from(expected, 'utf8');
   const providedBytes = Buffer.from(provided, 'utf8');
@@ -26,10 +26,7 @@ function hasValidLocalIngestionSecret(request: Request): boolean {
 }
 
 type B2Bucket = { id?: string; name?: string | null };
-type B2File = { fileId?: string; fileName?: string; contentLength?: number };
 type B2Auth = {
-  accountId: string;
-  authorizationToken: string;
   apiUrl: string;
   downloadUrl: string;
   buckets: B2Bucket[];
@@ -60,8 +57,6 @@ async function authorizeBackblaze(): Promise<B2Auth> {
   }
 
   const result = (await response.json()) as {
-    accountId?: string;
-    authorizationToken?: string;
     apiInfo?: {
       storageApi?: {
         apiUrl?: string;
@@ -75,81 +70,17 @@ async function authorizeBackblaze(): Promise<B2Auth> {
     };
   };
   const storage = result.apiInfo?.storageApi;
-  if (
-    !result.accountId ||
-    !result.authorizationToken ||
-    !storage?.apiUrl ||
-    !storage.downloadUrl
-  ) {
+  if (!storage?.apiUrl || !storage.downloadUrl) {
     throw new Error('backblaze_authorization_response_incomplete');
   }
 
   return {
-    accountId: result.accountId,
-    authorizationToken: result.authorizationToken,
     apiUrl: storage.apiUrl,
     downloadUrl: storage.downloadUrl,
     buckets: storage.allowed?.buckets ?? [],
     capabilities: storage.allowed?.capabilities ?? [],
     namePrefix: storage.allowed?.namePrefix ?? null,
     configuredBucket,
-  };
-}
-
-async function postB2<T>(
-  url: string,
-  authorizationToken: string,
-  body: Record<string, unknown>,
-): Promise<{ status: number; ok: boolean; data: T | null }> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: authorizationToken,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-    cache: 'no-store',
-  });
-  const data = (await response.json().catch(() => null)) as T | null;
-  return { status: response.status, ok: response.ok, data };
-}
-
-async function resolveBucketId(auth: B2Auth): Promise<string> {
-  const allowedBucket = auth.buckets.find(
-    (bucket) => bucket.name === auth.configuredBucket,
-  );
-  if (allowedBucket?.id) return allowedBucket.id;
-
-  const listed = await postB2<{
-    buckets?: Array<{ bucketId?: string; bucketName?: string }>;
-  }>(`${auth.apiUrl}/b2api/v4/b2_list_buckets`, auth.authorizationToken, {
-    accountId: auth.accountId,
-    bucketName: auth.configuredBucket,
-  });
-  if (!listed.ok) {
-    throw new Error(`backblaze_list_buckets_http_${listed.status}`);
-  }
-  const bucket = listed.data?.buckets?.find(
-    (item) => item.bucketName === auth.configuredBucket,
-  );
-  if (!bucket?.bucketId)
-    throw new Error('backblaze_configured_bucket_not_found');
-  return bucket.bucketId;
-}
-
-async function listObject(
-  auth: B2Auth,
-  bucketId: string,
-  objectKey: string,
-): Promise<{ status: number; files: B2File[] }> {
-  const result = await postB2<{ files?: B2File[] }>(
-    `${auth.apiUrl}/b2api/v4/b2_list_file_names`,
-    auth.authorizationToken,
-    { bucketId, prefix: objectKey, maxFileCount: 10 },
-  );
-  return {
-    status: result.status,
-    files: result.ok ? (result.data?.files ?? []) : [],
   };
 }
 
@@ -181,10 +112,19 @@ export async function GET(request: Request) {
     );
   }
 
+  const bucketAllowed = authorization.buckets.some(
+    (bucket) => bucket.name === authorization.configuredBucket,
+  );
+  if (!bucketAllowed) {
+    return NextResponse.json(
+      { status: 'bucket_not_allowed_for_application_key' },
+      { status: 403 },
+    );
+  }
+
   if (params.get('capabilities') === '1') {
     return NextResponse.json({
       status: 'authorized',
-      buckets: authorization.buckets,
       capabilities: authorization.capabilities,
       namePrefix: authorization.namePrefix,
       configuredBucket: authorization.configuredBucket,
@@ -203,33 +143,26 @@ export async function GET(request: Request) {
     );
   }
 
-  const content = JSON.stringify({
+  const body = JSON.stringify({
     service: 'backblaze-b2',
     purpose: 'pes-crud-live-smoke-test',
     createdAt: new Date().toISOString(),
   });
-  const sha256 = createHash('sha256').update(content).digest('hex');
-  const objectKey = `pes-cerebro/healthchecks/smoke-tests/pes-crud/${sha256}.json`;
-  const contentLength = new TextEncoder().encode(content).length;
+  const sha256 = createHash('sha256').update(body).digest('hex');
+  const prefix = (authorization.namePrefix ?? 'pes-cerebro/').replace(/\\/?$/, '/');
+  const objectKey = `${prefix}healthchecks/smoke-tests/${sha256}.json`;
+  const contentLength = Buffer.byteLength(body);
 
   let uploaded = false;
   let putStatus: number | null = null;
-  let s3HeadFound = false;
-  let s3HeadError: string | null = null;
+  let s3HeadVerified = false;
   let s3GetStatus: number | null = null;
   let s3ContentVerified = false;
-  let nativeListStatus: number | null = null;
-  let nativeListFound = false;
-  let nativeDownloadStatus: number | null = null;
-  let nativeContentVerified = false;
   let deleteSucceeded = false;
-  let nativeExistsAfterDelete: boolean | null = null;
+  let objectExistsAfterDelete: boolean | null = null;
   let failure: string | null = null;
-  let bucketId: string | null = null;
-  let file: B2File | undefined;
 
   try {
-    bucketId = await resolveBucketId(authorization);
     const upload = createPresignedPutUrl({
       objectKey,
       contentType: 'application/json',
@@ -239,7 +172,7 @@ export async function GET(request: Request) {
     const putResponse = await fetch(upload.url, {
       method: 'PUT',
       headers: upload.requiredHeaders,
-      body: content,
+      body,
       cache: 'no-store',
     });
     putStatus = putResponse.status;
@@ -248,102 +181,71 @@ export async function GET(request: Request) {
     }
     uploaded = true;
 
-    try {
-      s3HeadFound = (await headBackblazeObject(objectKey)) !== null;
-    } catch (error) {
-      s3HeadError =
-        error instanceof Error ? error.message.slice(0, 200) : 'unknown';
+    const head = await headBackblazeObject(objectKey);
+    s3HeadVerified = Boolean(
+      head &&
+        head.contentLength === contentLength &&
+        head.contentType === 'application/json' &&
+        head.sha256 === sha256,
+    );
+    if (!s3HeadVerified) {
+      throw new Error('backblaze_head_integrity_mismatch');
     }
 
-    const s3DownloadUrl = createPresignedGetUrl({
-      objectKey,
-      expiresInSeconds: 300,
-    });
-    const s3Download = await fetch(s3DownloadUrl, { cache: 'no-store' });
-    s3GetStatus = s3Download.status;
-    const s3Body = s3Download.ok ? await s3Download.text() : '';
-    s3ContentVerified = s3Download.ok && s3Body === content;
-
-    const nativeList = await listObject(authorization, bucketId, objectKey);
-    nativeListStatus = nativeList.status;
-    file = nativeList.files.find((item) => item.fileName === objectKey);
-    nativeListFound = Boolean(file);
-
-    if (nativeListFound) {
-      const nativePath = objectKey
-        .split('/')
-        .map((segment) => encodeURIComponent(segment))
-        .join('/');
-      const nativeUrl = `${authorization.downloadUrl.replace(/\/$/, '')}/file/${encodeURIComponent(authorization.configuredBucket)}/${nativePath}`;
-      const nativeDownload = await fetch(nativeUrl, {
-        headers: { Authorization: authorization.authorizationToken },
-        cache: 'no-store',
-      });
-      nativeDownloadStatus = nativeDownload.status;
-      const nativeBody = nativeDownload.ok ? await nativeDownload.text() : '';
-      nativeContentVerified = nativeDownload.ok && nativeBody === content;
+    const download = await fetch(
+      createPresignedGetUrl({ objectKey, expiresInSeconds: 300 }),
+      { cache: 'no-store' },
+    );
+    s3GetStatus = download.status;
+    const downloaded = download.ok ? await download.text() : '';
+    s3ContentVerified = download.ok && downloaded === body;
+    if (!s3ContentVerified) {
+      throw new Error('backblaze_download_integrity_mismatch');
     }
   } catch (error) {
     failure = error instanceof Error ? error.message.slice(0, 300) : 'unknown';
   } finally {
     if (uploaded) {
-      if (file?.fileId) {
-        const deletion = await postB2(
-          `${authorization.apiUrl}/b2api/v4/b2_delete_file_version`,
-          authorization.authorizationToken,
-          { fileId: file.fileId, fileName: objectKey },
-        ).catch(() => null);
-        deleteSucceeded = Boolean(deletion?.ok);
+      try {
+        deleteSucceeded = await deleteBackblazeObject(objectKey);
+      } catch {
+        deleteSucceeded = false;
       }
-      if (!deleteSucceeded) {
-        try {
-          deleteSucceeded = await deleteBackblazeObject(objectKey);
-        } catch {
-          deleteSucceeded = false;
-        }
-      }
-      if (bucketId) {
-        try {
-          const after = await listObject(authorization, bucketId, objectKey);
-          nativeExistsAfterDelete = after.files.some(
-            (item) => item.fileName === objectKey,
-          );
-        } catch {
-          nativeExistsAfterDelete = null;
-        }
+      try {
+        objectExistsAfterDelete =
+          (await headBackblazeObject(objectKey)) !== null;
+      } catch {
+        objectExistsAfterDelete = null;
       }
     }
+  }
+
+  if (!deleteSucceeded || objectExistsAfterDelete !== false) {
+    failure ??= 'backblaze_delete_verification_failed';
   }
 
   const passed =
     failure === null &&
     uploaded &&
-    s3HeadFound &&
+    s3HeadVerified &&
     s3ContentVerified &&
-    nativeListFound &&
-    nativeContentVerified &&
     deleteSucceeded &&
-    nativeExistsAfterDelete === false;
+    objectExistsAfterDelete === false;
 
   return NextResponse.json(
     {
       status: passed ? 'passed' : 'failed',
       objectKey,
-      bucketId,
       configuredBucket: authorization.configuredBucket,
+      namePrefix: authorization.namePrefix,
       capabilities: authorization.capabilities,
       contentLength,
       putStatus,
-      s3HeadFound,
-      s3HeadError,
+      s3HeadVerified,
       s3GetStatus,
       s3ContentVerified,
-      nativeListStatus,
-      nativeListFound,
-      nativeDownloadStatus,
-      nativeContentVerified,
       deleteSucceeded,
-      nativeExistsAfterDelete,
+      objectExistsAfterDelete,
       failure,
     },
     { status: passed ? 200 : 503 },
