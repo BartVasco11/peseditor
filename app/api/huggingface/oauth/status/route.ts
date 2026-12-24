@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get('hf_oauth_access_token')?.value;
-  const scopes = (request.cookies.get('hf_oauth_scopes')?.value ?? '').split(/\\s+/).filter(Boolean);
+  const scopes = (request.cookies.get('hf_oauth_scopes')?.value ?? '').split(/\s+/).filter(Boolean);
   if (!token) {
     return NextResponse.json({ connected: false }, { status: 401 });
   }
