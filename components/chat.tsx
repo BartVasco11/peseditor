@@ -78,6 +78,17 @@ export function Chat({
             message: messages.at(-1),
             selectedChatModel: initialChatModel,
             selectedVisibilityType: visibilityTypeRef.current,
+            ...(initialChatModel === 'chat-model-zerogpu'
+              ? {
+                  conversationMessages: messages.map(({ id, role, parts }) => ({
+                    id,
+                    role,
+                    parts: parts.filter(
+                      (part) => part.type === 'text' || part.type === 'file',
+                    ),
+                  })),
+                }
+              : {}),
             ...body,
           },
         };
