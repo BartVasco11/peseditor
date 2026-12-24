@@ -1,19 +1,22 @@
-import { Receiver } from '@upstash/qstash';
+import { Client, Receiver } from '@upstash/qstash';
 import { createHash } from 'node:crypto';
 import {
+  indexFootballDocumentMistralWeaviateOnly,
   indexFootballDocumentVectors,
   searchFootballVectors,
 } from '@/lib/ai/football-vector';
 import { normalizeFootballDocument } from '@/lib/ingestion/football-document';
+import { getPESMongoDb } from '@/lib/ingestion/mongodb';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 15;
+export const maxDuration = 60;
 
 type QStashSmokeMessage = {
   event?: string;
   requestId?: string;
+  runId?: string;
   query?: string;
   uploadUrl?: string;
   downloadUrl?: string;
@@ -57,6 +60,202 @@ export async function POST(request: Request) {
     message = JSON.parse(body) as QStashSmokeMessage;
   } catch {
     return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
+  }
+
+  if (message.event === 'weaviate-mistral-backfill-batch') {
+    const runId = (message.runId ?? message.requestId ?? 'weaviate-mistral-backfill')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 100);
+    const qstashToken = process.env.QSTASH_TOKEN;
+    if (!qstashToken) {
+      return NextResponse.json(
+        { status: 'failed', error: 'qstash_token_not_configured', runId },
+        { status: 503 },
+      );
+    }
+
+    const db = await getPESMongoDb();
+    const collection = db.collection('football_document_ingestion');
+    const pendingFilter = {
+      'curation.reviewStatus': 'approved_for_ingestion',
+      corpus: { $in: ['football_players', 'football_staff'] },
+      'vectorIndex.reason': 'awaiting_weaviate_indexing',
+    };
+    const source = await collection.findOne(pendingFilter, {
+      sort: { documentId: 1 },
+    });
+
+    if (!source) {
+      const failed = await collection.countDocuments({
+        'vectorIndex.backfillRunId': runId,
+        'vectorIndex.reason': 'weaviate_backfill_validation_failed',
+      });
+      return NextResponse.json({
+        status: 'completed',
+        runId,
+        remaining: 0,
+        validationFailures: failed,
+      });
+    }
+
+    const sourceRecord = source as Record<string, unknown>;
+    const curation = (sourceRecord.curation ?? {}) as Record<string, unknown>;
+    const asStringArray = (value: unknown) =>
+      Array.isArray(value)
+        ? value.filter(
+            (item): item is string =>
+              typeof item === 'string' && item.trim().length > 0,
+          )
+        : [];
+    let document;
+    try {
+      document = normalizeFootballDocument({
+        sourceUrl: sourceRecord.sourceUrl,
+        sourceProvider: sourceRecord.sourceProvider,
+        title: sourceRecord.title,
+        content: sourceRecord.content,
+        language: sourceRecord.language,
+        corpus: sourceRecord.corpus,
+        sourceKind: sourceRecord.sourceKind,
+        collectedAt: sourceRecord.collectedAt,
+        historicalReferenceDate:
+          typeof sourceRecord.historicalReferenceDate === 'string'
+            ? sourceRecord.historicalReferenceDate
+            : undefined,
+        referencePeriodStart:
+          typeof sourceRecord.referencePeriodStart === 'string'
+            ? sourceRecord.referencePeriodStart
+            : undefined,
+        referencePeriodEnd:
+          typeof sourceRecord.referencePeriodEnd === 'string'
+            ? sourceRecord.referencePeriodEnd
+            : undefined,
+        relatedSources: asStringArray(sourceRecord.relatedSources),
+        entityRecord: sourceRecord.entityRecord,
+        curation: {
+          reviewStatus: curation.reviewStatus,
+          verificationStatus: curation.verificationStatus,
+          reliability: curation.reliability,
+          queueStatus: curation.queueStatus,
+          suggestedRoute: curation.suggestedRoute,
+          sourceDocument: curation.sourceDocument,
+          sourceParagraphs: Array.isArray(curation.sourceParagraphs)
+            ? curation.sourceParagraphs
+            : [],
+          sourceTiers: asStringArray(curation.sourceTiers),
+          captureMethod: curation.captureMethod,
+          captureCompleteness: curation.captureCompleteness,
+          curatorialUse: curation.curatorialUse,
+          reviewFlags: asStringArray(curation.reviewFlags),
+        },
+      });
+    } catch (error) {
+      const documentId =
+        typeof sourceRecord.documentId === 'string'
+          ? sourceRecord.documentId
+          : '';
+      await collection.updateOne(
+        { documentId },
+        {
+          $set: {
+            'vectorIndex.indexed': false,
+            'vectorIndex.reason': 'weaviate_backfill_validation_failed',
+            'vectorIndex.backfillRunId': runId,
+            'vectorIndex.backfillError':
+              error instanceof Error
+                ? error.message.slice(0, 300)
+                : 'document_validation_failed',
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      );
+      const nextUrl = new URL('/api/qstash/football-ingestion', request.url);
+      const bypassSecret =
+        process.env.PES_VERCEL_BYPASS_SECRET ??
+        process.env.VERCEL_AUTOMATION_BYPASS_SECRET ??
+        new URL(request.url).searchParams.get('x-vercel-protection-bypass');
+      if (bypassSecret) {
+        nextUrl.searchParams.set('x-vercel-protection-bypass', bypassSecret);
+      }
+      await new Client({ token: qstashToken }).publishJSON({
+        url: nextUrl.toString(),
+        body: { event: 'weaviate-mistral-backfill-batch', runId },
+        retries: 3,
+      });
+      return NextResponse.json({
+        status: 'skipped_invalid_document',
+        runId,
+        documentId,
+        nextScheduled: true,
+      });
+    }
+
+    const indexed = await indexFootballDocumentMistralWeaviateOnly(document);
+    if (!indexed.indexed || indexed.embeddingModel !== 'mistral-embed') {
+      return NextResponse.json(
+        {
+          status: 'failed',
+          runId,
+          documentId: document.documentId,
+          reason: indexed.reason ?? 'mistral_embedding_not_confirmed',
+        },
+        { status: 503 },
+      );
+    }
+
+    const now = new Date().toISOString();
+    await collection.updateOne(
+      { documentId: document.documentId },
+      {
+        $set: {
+          vectorIndex: {
+            indexed: true,
+            reason: 'weaviate_mistral_backfill',
+            chunks: indexed.chunks,
+            provider: 'weaviate',
+            targetStore: 'weaviate',
+            embeddingModel: indexed.embeddingModel,
+            mistralIndexed: true,
+            mistralChunks: indexed.chunks,
+            mistralCollection: 'FootballKnowledgeIndex',
+            mistralEmbeddingModel: indexed.embeddingModel,
+            mistralIndexedAt: now,
+            transferStatus: 'complete',
+            backfillRunId: runId,
+            backfilledAt: now,
+          },
+          updatedAt: now,
+        },
+      },
+    );
+
+    const remaining = await collection.countDocuments(pendingFilter);
+    const nextUrl = new URL('/api/qstash/football-ingestion', request.url);
+    const bypassSecret =
+      process.env.PES_VERCEL_BYPASS_SECRET ??
+      process.env.VERCEL_AUTOMATION_BYPASS_SECRET ??
+      new URL(request.url).searchParams.get('x-vercel-protection-bypass');
+    if (bypassSecret) {
+      nextUrl.searchParams.set('x-vercel-protection-bypass', bypassSecret);
+    }
+    if (remaining > 0) {
+      await new Client({ token: qstashToken }).publishJSON({
+        url: nextUrl.toString(),
+        body: { event: 'weaviate-mistral-backfill-batch', runId },
+        retries: 3,
+      });
+    }
+
+    return NextResponse.json({
+      status: remaining === 0 ? 'completed' : 'document_indexed',
+      runId,
+      documentId: document.documentId,
+      corpus: document.corpus,
+      chunks: indexed.chunks,
+      embeddingModel: indexed.embeddingModel,
+      remaining,
+      nextScheduled: remaining > 0,
+    });
   }
 
   if (message.event === 'backblaze-crud-smoke') {
