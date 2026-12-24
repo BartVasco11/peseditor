@@ -449,7 +449,7 @@ async function indexWeaviateSourceDocument(
     name: 'mistral' | 'cohere' | 'jina';
     key: string | undefined;
     model: string;
-    embedBatch: (batch: string[]) => Promise<number[]>;
+    embedBatch: (batch: string[]) => Promise<number[][]>;
   }> = [
     {
       name: 'mistral',
