@@ -558,6 +558,9 @@ export async function indexFootballDocumentMistralWeaviateOnly(
   try {
     const vectors: number[][] = [];
     for (let start = 0; start < chunks.length; start += EMBEDDING_BATCH_SIZE) {
+      if (start > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
       vectors.push(
         ...(await embedMistral(
           chunks.slice(start, start + EMBEDDING_BATCH_SIZE),
