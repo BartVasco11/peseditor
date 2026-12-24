@@ -270,6 +270,132 @@ export async function POST(request: Request) {
       { status: operationError ? 503 : 200 },
     );
   }
+  if (message.event === 'weaviate-mistral-crud-smoke') {
+    const requestId = (message.requestId ?? 'pes-weaviate-mistral-smoke')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 80);
+    const content =
+      'PES CRUD temporary Weaviate Mistral vector verification. Request ' +
+      requestId +
+      '. Synthetic test record for validating Mistral embedding, Weaviate upsert, hybrid retrieval, and cleanup. This is not a football fact and must not remain in the knowledge corpus.';
+    const document = normalizeFootballDocument({
+      sourceUrl:
+        'https://peseditor.vercel.app/integration-smoke/weaviate/' + requestId,
+      sourceProvider: 'manual',
+      title: 'Temporary PES CRUD Weaviate Mistral test ' + requestId,
+      content,
+      language: 'en',
+      corpus: 'football_players',
+      sourceKind: 'pes_crud_weaviate_mistral_smoke_test',
+      collectedAt: new Date().toISOString(),
+      curation: {
+        reviewStatus: 'approved_for_ingestion',
+        reliability: 'low',
+        sourceTiers: ['synthetic_test'],
+        sourceParagraphs: [],
+        reviewFlags: [],
+        captureMethod: 'automated_integration_smoke_test',
+        curatorialUse:
+          'Temporary provider verification only; delete immediately after query.',
+      },
+    });
+    const stableId = (value: string) => {
+      const hex = createHash('sha256')
+        .update(value)
+        .digest('hex')
+        .slice(0, 32)
+        .split('');
+      hex[12] = '5';
+      hex[16] = ((Number.parseInt(hex[16], 16) & 3) | 8).toString(16);
+      const raw = hex.join('');
+      return (
+        raw.slice(0, 8) +
+        '-' +
+        raw.slice(8, 12) +
+        '-' +
+        raw.slice(12, 16) +
+        '-' +
+        raw.slice(16, 20) +
+        '-' +
+        raw.slice(20)
+      );
+    };
+    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\\/+$/, '');
+    const weaviateKey = process.env.WEAVIATE_API_KEY;
+    const id = stableId(document.documentId + ':0');
+    let indexed: Awaited<ReturnType<typeof indexFootballDocumentVectors>> | null =
+      null;
+    let queryResults: Awaited<ReturnType<typeof searchFootballVectors>> = [];
+    let operationError: string | null = null;
+    let deleteStatus: number | null = null;
+    let absentAfterDelete = false;
+    try {
+      indexed = await indexFootballDocumentVectors(document);
+      if (!indexed.indexed || indexed.provider !== 'weaviate') {
+        throw new Error('weaviate_mistral_ingestion_not_confirmed:' + indexed.reason);
+      }
+      queryResults = await searchFootballVectors(content, 5);
+      if (
+        !queryResults.some(
+          (item) => item.source === 'weaviate' && item.chunk_id === id,
+        )
+      ) {
+        throw new Error('weaviate_mistral_query_did_not_return_smoke_record');
+      }
+    } catch (error) {
+      operationError =
+        error instanceof Error
+          ? error.message.slice(0, 300)
+          : 'weaviate_mistral_smoke_failed';
+    } finally {
+      if (weaviateUrl && weaviateKey) {
+        try {
+          const objectUrl =
+            weaviateUrl + '/v1/objects/FootballKnowledgeIndex/' + id;
+          const deleted = await fetch(objectUrl, {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer ' + weaviateKey },
+            cache: 'no-store',
+          });
+          deleteStatus = deleted.status;
+          const checked = await fetch(objectUrl, {
+            headers: { Authorization: 'Bearer ' + weaviateKey },
+            cache: 'no-store',
+          });
+          absentAfterDelete = checked.status === 404;
+          if (!deleted.ok || !absentAfterDelete) {
+            operationError ??= 'weaviate_mistral_cleanup_verification_failed';
+          }
+        } catch {
+          operationError ??= 'weaviate_mistral_cleanup_request_failed';
+        }
+      } else {
+        operationError ??= 'weaviate_not_configured_for_cleanup';
+      }
+    }
+    return NextResponse.json(
+      {
+        status: operationError ? 'failed' : 'passed',
+        ingestion: indexed
+          ? {
+              indexed: indexed.indexed,
+              provider: indexed.provider,
+              reason: indexed.reason,
+              chunks: indexed.chunks,
+            }
+          : null,
+        query: {
+          totalMatches: queryResults.length,
+          weaviateMatches: queryResults.filter(
+            (item) => item.source === 'weaviate' && item.chunk_id === id,
+          ).length,
+        },
+        cleanup: { deleteStatus, absentAfterDelete },
+        error: operationError,
+      },
+      { status: operationError ? 503 : 200 },
+    );
+  }
   if (message.event === 'weaviate-hybrid-smoke') {
     const query = (
       message.query ?? 'historical football player attributes PES 2013'
