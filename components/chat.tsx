@@ -128,7 +128,9 @@ export function Chat({
   }, [query, sendMessage, hasAppendedQuery, id]);
 
   const { data: votes } = useSWR<Array<Vote>>(
-    messages.length >= 2 ? `/api/vote?chatId=${id}` : null,
+    messages.length >= 2 && initialChatModel !== 'chat-model-zerogpu'
+      ? `/api/vote?chatId=${id}`
+      : null,
     fetcher,
   );
 
