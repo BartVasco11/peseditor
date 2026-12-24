@@ -179,7 +179,7 @@ export async function POST(_request: NextRequest) {
       const detail = await existing.text().catch(() => '');
       throw new Error(`space_lookup_http_${existing.status}: ${detail.slice(0, 300)}`);
     } else {
-      const metadata = await existing.json() as { id?: string; private?: boolean; author?: string };
+      const metadata = await existing.json() as { id?: string; private?: boolean; author?: string; runtime?: { hardware?: string } };
       if (metadata.id?.toLowerCase() !== repoId.toLowerCase() || metadata.author?.toLowerCase() !== username.toLowerCase()) {
         return NextResponse.json({ status: 'blocked', reason: 'existing_space_identity_mismatch' }, { status: 409 });
       }
