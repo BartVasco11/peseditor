@@ -21,6 +21,7 @@ const CHUNK_OVERLAP = 180;
 const QDRANT_COLLECTION = 'football_knowledge_v1';
 const QDRANT_GAME_KNOWLEDGE_COLLECTION = 'pes_game_knowledge';
 const PINECONE_NAMESPACE = 'game-knowledge';
+const PINECONE_MISTRAL_NAMESPACE = 'game-knowledge-mistral-v1';
 const WEAVIATE_CLASS = 'FootballKnowledgeIndex';
 
 type EmbeddingTask = 'retrieval.passage' | 'retrieval.query';
@@ -522,7 +523,9 @@ export async function indexFootballDocumentVectors(
     (document.corpus === 'football_players' ||
       document.corpus === 'football_staff');
   const pineconeGameReady = Boolean(
-    config.jinaKey && config.pineconeHost && config.pineconeKey,
+    (config.jinaKey || config.mistralKey) &&
+      config.pineconeHost &&
+      config.pineconeKey,
   );
   const weaviateFallbackReady = Boolean(
     (config.jinaKey || config.cohereKey) &&
@@ -530,7 +533,7 @@ export async function indexFootballDocumentVectors(
       config.weaviateKey,
   );
 
-  if (!config.jinaKey && !config.cohereKey) {
+  if (!config.jinaKey && !config.cohereKey && !config.mistralKey) {
     return {
       indexed: false,
       reason: 'embedding_provider_not_configured' as const,
@@ -753,13 +756,15 @@ export async function indexFootballDocumentVectors(
     };
   }
 
+  const useMistralForPinecone =
+    document.corpus === 'football_games' && Boolean(config.mistralKey);
   const vectors: number[][] = [];
   for (let start = 0; start < chunks.length; start += EMBEDDING_BATCH_SIZE) {
+    const batch = chunks.slice(start, start + EMBEDDING_BATCH_SIZE);
     vectors.push(
-      ...(await embed(
-        chunks.slice(start, start + EMBEDDING_BATCH_SIZE),
-        'retrieval.passage',
-      )),
+      ...(useMistralForPinecone
+        ? await embedMistral(batch)
+        : await embed(batch, 'retrieval.passage')),
     );
   }
 
@@ -771,7 +776,9 @@ export async function indexFootballDocumentVectors(
     content,
     chunkIndex,
     vector: vectors[chunkIndex],
-    embeddingModel: EMBEDDING_MODEL,
+    embeddingModel: useMistralForPinecone
+      ? MISTRAL_EMBEDDING_MODEL
+      : EMBEDDING_MODEL,
   }));
 
   if (weaviateCorpus) {
@@ -882,7 +889,9 @@ export async function indexFootballDocumentVectors(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        namespace: PINECONE_NAMESPACE,
+        namespace: useMistralForPinecone
+          ? PINECONE_MISTRAL_NAMESPACE
+          : PINECONE_NAMESPACE,
         vectors: records.map((record) => ({
           id: record.id,
           values: record.vector,
@@ -924,11 +933,19 @@ export async function indexFootballDocumentVectors(
       }),
     });
   }
-  const weaviateIndexed = await indexWeaviateSourceDocument(
-    document,
-    chunks,
-    config,
-  );
+  let weaviateIndexed = false;
+  try {
+    weaviateIndexed = await indexWeaviateSourceDocument(
+      document,
+      chunks,
+      config,
+    );
+  } catch (error) {
+    console.error(
+      'Secondary Weaviate cross-index failed after primary indexing.',
+      error instanceof Error ? error.message : 'Unknown Weaviate error.',
+    );
+  }
   const primaryProvider =
     document.corpus === 'football_games' ? 'pinecone' : 'qdrant';
 
@@ -1422,6 +1439,67 @@ export async function searchFootballVectors(
         error instanceof Error ? error.message : 'Unknown Cohere Qdrant error.',
       );
     }
+  }
+
+  if (mistralQueryVector && config.pineconeHost && config.pineconeKey) {
+    tasks.push(
+      requestJson<{
+        matches?: Array<{
+          id: string;
+          score?: number;
+          metadata?: Record<string, unknown>;
+        }>;
+      }>(`${config.pineconeHost}/query`, {
+        method: 'POST',
+        headers: {
+          'Api-Key': config.pineconeKey,
+          'X-Pinecone-API-Version': '2025-04',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          vector: mistralQueryVector,
+          topK: safeLimit,
+          namespace: PINECONE_MISTRAL_NAMESPACE,
+          filter: {
+            curation_review_status: { $eq: 'approved_for_ingestion' },
+          },
+          includeMetadata: true,
+        }),
+      }).then((result) =>
+        (result.matches ?? []).map((match) => ({
+          chunk_id: match.id,
+          chunk_index: Number(match.metadata?.chunk_index ?? 0),
+          content: String(match.metadata?.text ?? match.metadata?.content ?? ''),
+          language:
+            typeof match.metadata?.language === 'string'
+              ? match.metadata.language
+              : null,
+          title_path:
+            typeof match.metadata?.title_path === 'string'
+              ? [match.metadata.title_path]
+              : typeof match.metadata?.title === 'string'
+                ? [match.metadata.title]
+                : null,
+          source_url:
+            typeof match.metadata?.source_url === 'string'
+              ? match.metadata.source_url
+              : null,
+          curation_status:
+            typeof match.metadata?.curation_review_status === 'string'
+              ? match.metadata.curation_review_status
+              : null,
+          source_tiers: Array.isArray(match.metadata?.source_tiers)
+            ? match.metadata.source_tiers.map(String)
+            : null,
+          capture_completeness:
+            typeof match.metadata?.capture_completeness === 'string'
+              ? match.metadata.capture_completeness
+              : null,
+          score: Number(match.score ?? 0),
+          source: 'pinecone' as const,
+        })),
+      ),
+    );
   }
 
   let queryVector: number[] | null = null;
