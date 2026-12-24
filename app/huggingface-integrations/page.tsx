@@ -21,10 +21,18 @@ const modes = [
   { id: 'combined', title: 'Teste combinado', description: 'OAuth cria e lê; HF_TOKEN grava, atualiza e exclui. As duas identidades precisam corresponder.' },
 ] as const;
 
+const permissionModes = [
+  { id: 'oauth', title: 'Permissões via OAuth', description: 'Valida coleções, webhooks e discussões com operações temporárias; consulta permissões de Jobs e Inference Endpoints sem provisionar recursos pagos.' },
+  { id: 'token', title: 'Permissões via HF_TOKEN', description: 'Repete a validação usando exclusivamente o token configurado no ambiente Preview.' },
+  { id: 'combined', title: 'Permissões combinadas', description: 'OAuth cria e lê; HF_TOKEN atualiza e exclui. As duas credenciais precisam pertencer à mesma conta.' },
+] as const;
+
 export default function HuggingFaceIntegrationsPage() {
   const [identity, setIdentity] = useState<Result | null>(null);
   const [results, setResults] = useState<Record<string, Result>>({});
+  const [permissionResults, setPermissionResults] = useState<Record<string, Result>>({});
   const [loading, setLoading] = useState<string | null>(null);
+  const [permissionLoading, setPermissionLoading] = useState<string | null>(null);
 
   async function refreshStatus() {
     const response = await fetch('/api/huggingface/oauth/status', { cache: 'no-store' });
@@ -53,6 +61,26 @@ export default function HuggingFaceIntegrationsPage() {
       }));
     } finally {
       setLoading(null);
+    }
+  }
+
+  async function runPermissions(mode: string) {
+    setPermissionLoading(mode);
+    try {
+      const response = await fetch('/api/huggingface/permissions-smoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode }),
+      });
+      const data = (await response.json()) as Result;
+      setPermissionResults((previous) => ({ ...previous, [mode]: data }));
+    } catch (error) {
+      setPermissionResults((previous) => ({
+        ...previous,
+        [mode]: { status: 'failed', error: error instanceof Error ? error.message : 'request_failed' },
+      }));
+    } finally {
+      setPermissionLoading(null);
     }
   }
 
@@ -98,6 +126,29 @@ export default function HuggingFaceIntegrationsPage() {
             </button>
             {results[mode.id] && (
               <pre className="mt-4 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(results[mode.id], null, 2)}</pre>
+            )}
+          </article>
+        ))}
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">Validação de permissões por recurso</h2>
+        <p className="text-sm text-muted-foreground">
+          Esta etapa verifica coleções, Inference Endpoints, Jobs, webhooks e discussões. Coleções, webhooks e discussões usam recursos temporários com limpeza ao final. Para endpoints e jobs, são usados apenas os endpoints de autorização (auth-check); nenhum endpoint de inferência ou job computacional é criado.
+        </p>
+        {permissionModes.map((mode) => (
+          <article className="rounded-xl border p-5" key={mode.id}>
+            <h3 className="font-semibold">{mode.title}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{mode.description}</p>
+            <button
+              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              disabled={permissionLoading !== null || loading !== null}
+              onClick={() => void runPermissions(mode.id)}
+            >
+              {permissionLoading === mode.id ? 'Validando…' : 'Executar validação'}
+            </button>
+            {permissionResults[mode.id] && (
+              <pre className="mt-4 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(permissionResults[mode.id], null, 2)}</pre>
             )}
           </article>
         ))}
