@@ -332,6 +332,168 @@ export async function POST(request: Request) {
     );
   }
 
+  if (message.event === 'weaviate-batch-mistral-smoke') {
+    const localSecret = process.env.PES_LOCAL_INGESTION_SECRET;
+    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\\/+$/, '');
+    const weaviateKey = process.env.WEAVIATE_API_KEY;
+    if (!localSecret || !weaviateUrl || !weaviateKey) {
+      return NextResponse.json(
+        { status: 'failed', error: 'weaviate_batch_smoke_configuration_missing' },
+        { status: 503 },
+      );
+    }
+    const requestId = (message.requestId ?? 'weaviate-batch-mistral-smoke')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 80);
+    const id = (() => {
+      const hex = createHash('sha256')
+        .update('weaviate-batch-mistral-smoke:' + requestId)
+        .digest('hex')
+        .slice(0, 32)
+        .split('');
+      hex[12] = '5';
+      hex[16] = ((Number.parseInt(hex[16], 16) & 3) | 8).toString(16);
+      const raw = hex.join('');
+      return (
+        raw.slice(0, 8) +
+        '-' +
+        raw.slice(8, 12) +
+        '-' +
+        raw.slice(12, 16) +
+        '-' +
+        raw.slice(16, 20) +
+        '-' +
+        raw.slice(20)
+      );
+    })();
+    const content =
+      'Synthetic Mistral batch-ingestion validation record for PES CRUD. This object verifies that the Weaviate batch endpoint accepts the mistral-embed model metadata and persists it correctly.';
+    const object = {
+      id,
+      properties: {
+        recordType: 'source_chunk',
+        recordId: 'source:weaviate-batch-mistral-smoke:' + requestId,
+        documentId: 'weaviate-batch-mistral-smoke:' + requestId,
+        chunkId: id,
+        chunkIndex: 0,
+        sourceUrl:
+          'https://peseditor.vercel.app/integration-smoke/weaviate-batch-mistral/' +
+          requestId,
+        sourceTitle: 'Temporary Weaviate Mistral batch test ' + requestId,
+        corpus: 'football_players',
+        sourceKind: 'pes_crud_weaviate_batch_mistral_smoke_test',
+        language: 'en',
+        chunkText: content,
+        embeddingModel: 'mistral-embed',
+        contentHash: createHash('sha256').update(content).digest('hex'),
+        sourceTiers: ['synthetic_test'],
+        reviewStatus: 'approved_for_ingestion',
+        captureCompleteness: 'complete',
+        curatorialUse: 'Temporary batch-route validation only.',
+        sourceDocument: 'PES CRUD smoke test',
+        sourceParagraphs: [],
+        collectedAt: new Date().toISOString(),
+        verificationStatus: 'unverified_source_content',
+        reliability: 'low',
+        sourceProvider: 'manual',
+        captureMethod: 'automated_integration_smoke_test',
+        suggestedRoute: 'Weaviate Mistral batch validation',
+        reviewFlags: ['synthetic_test'],
+        relatedSources: [],
+      },
+      vector: Array.from({ length: 1024 }, () => 0),
+    };
+    let batchResult: Record<string, unknown> | null = null;
+    let operationError: string | null = null;
+    let storedEmbeddingModel: string | null = null;
+    let deleteStatus: number | null = null;
+    let absentAfterDelete = false;
+    try {
+      const bypassSecret =
+        process.env.VERCEL_AUTOMATION_BYPASS_SECRET ??
+        new URL(request.url).searchParams.get('x-vercel-protection-bypass');
+      const batchResponse = await fetch(
+        new URL('/api/football-ingestion/weaviate-batch', request.url),
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + localSecret,
+            'Content-Type': 'application/json',
+            ...(bypassSecret
+              ? { 'x-vercel-protection-bypass': bypassSecret }
+              : {}),
+          },
+          body: JSON.stringify({ objects: [object] }),
+          cache: 'no-store',
+        },
+      );
+      batchResult = (await batchResponse.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      if (!batchResponse.ok || batchResult.ok !== true) {
+        throw new Error(
+          'weaviate_batch_mistral_write_failed:' + batchResponse.status,
+        );
+      }
+      const objectUrl =
+        weaviateUrl + '/v1/objects/FootballKnowledgeIndex/' + id;
+      const stored = await fetch(objectUrl, {
+        headers: { Authorization: 'Bearer ' + weaviateKey },
+        cache: 'no-store',
+      });
+      if (!stored.ok) {
+        throw new Error('weaviate_batch_mistral_read_failed:' + stored.status);
+      }
+      const payload = (await stored.json()) as {
+        properties?: { embeddingModel?: unknown };
+      };
+      storedEmbeddingModel =
+        typeof payload.properties?.embeddingModel === 'string'
+          ? payload.properties.embeddingModel
+          : null;
+      if (storedEmbeddingModel !== 'mistral-embed') {
+        throw new Error('weaviate_batch_mistral_metadata_mismatch');
+      }
+    } catch (error) {
+      operationError =
+        error instanceof Error
+          ? error.message.slice(0, 300)
+          : 'weaviate_batch_mistral_smoke_failed';
+    } finally {
+      try {
+        const objectUrl =
+          weaviateUrl + '/v1/objects/FootballKnowledgeIndex/' + id;
+        const deleted = await fetch(objectUrl, {
+          method: 'DELETE',
+          headers: { Authorization: 'Bearer ' + weaviateKey },
+          cache: 'no-store',
+        });
+        deleteStatus = deleted.status;
+        const checked = await fetch(objectUrl, {
+          headers: { Authorization: 'Bearer ' + weaviateKey },
+          cache: 'no-store',
+        });
+        absentAfterDelete = checked.status === 404;
+        if (!deleted.ok || !absentAfterDelete) {
+          operationError ??= 'weaviate_batch_mistral_cleanup_failed';
+        }
+      } catch {
+        operationError ??= 'weaviate_batch_mistral_cleanup_request_failed';
+      }
+    }
+    return NextResponse.json(
+      {
+        status: operationError ? 'failed' : 'passed',
+        batch: batchResult,
+        storedEmbeddingModel,
+        cleanup: { deleteStatus, absentAfterDelete },
+        error: operationError,
+      },
+      { status: operationError ? 503 : 200 },
+    );
+  }
+
   if (message.event === 'weaviate-mistral-crud-smoke') {
     const requestId = (message.requestId ?? 'pes-weaviate-mistral-smoke')
       .replace(/[^a-zA-Z0-9_-]/g, '')
