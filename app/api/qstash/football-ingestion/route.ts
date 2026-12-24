@@ -320,7 +320,7 @@ export async function POST(request: Request) {
         raw.slice(20)
       );
     };
-    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\\/+$/, '');
+    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\/+$/, '');
     const weaviateKey = process.env.WEAVIATE_API_KEY;
     const id = stableId(document.documentId + ':0');
     let indexed: Awaited<ReturnType<typeof indexFootballDocumentVectors>> | null =
