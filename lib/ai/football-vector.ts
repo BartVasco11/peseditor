@@ -139,12 +139,12 @@ export function getFootballVectorReadiness() {
       config.jinaKey && config.pineconeHost && config.pineconeKey,
     ),
     weaviate: Boolean(
-      (config.jinaKey || config.cohereKey) &&
+      (config.jinaKey || config.cohereKey || config.mistralKey) &&
         config.weaviateUrl &&
         config.weaviateKey,
     ),
     weaviateSearch: Boolean(
-      (config.jinaKey || config.cohereKey) &&
+      (config.jinaKey || config.cohereKey || config.mistralKey) &&
         config.weaviateUrl &&
         config.weaviateKey,
     ),
@@ -442,27 +442,65 @@ async function indexWeaviateSourceDocument(
   if (
     !config.weaviateUrl ||
     !config.weaviateKey ||
-    !(config.jinaKey || config.cohereKey) ||
-    document.corpus === 'football_players' ||
-    document.corpus === 'football_staff'
-  ) {
-    return false;
-  }
+    !(config.mistralKey || config.cohereKey || config.jinaKey)
+  ) return false;
 
-  const useCohere = Boolean(config.cohereKey);
-  const vectors = useCohere
-    ? await embedCohere(chunks, 'retrieval.passage')
-    : await embed(chunks, 'retrieval.passage');
-  const embeddingModel = useCohere ? COHERE_EMBEDDING_MODEL : EMBEDDING_MODEL;
-  const records = chunks.map((content, chunkIndex) => ({
-    id: stableUuid(`${document.documentId}:${chunkIndex}`),
-    content,
-    chunkIndex,
-    vector: vectors[chunkIndex],
-    embeddingModel,
-  }));
-  await indexWeaviateChunks(document, records, config);
-  return true;
+  const providers: Array<{
+    name: 'mistral' | 'cohere' | 'jina';
+    key: string | undefined;
+    model: string;
+    embedBatch: (batch: string[]) => Promise<number[]>;
+  }> = [
+    {
+      name: 'mistral',
+      key: config.mistralKey,
+      model: MISTRAL_EMBEDDING_MODEL,
+      embedBatch: async (batch) => embedMistral(batch),
+    },
+    {
+      name: 'cohere',
+      key: config.cohereKey,
+      model: COHERE_EMBEDDING_MODEL,
+      embedBatch: async (batch) => embedCohere(batch, 'retrieval.passage'),
+    },
+    {
+      name: 'jina',
+      key: config.jinaKey,
+      model: EMBEDDING_MODEL,
+      embedBatch: async (batch) => embed(batch, 'retrieval.passage'),
+    },
+  ];
+
+  for (const provider of providers) {
+    if (!provider.key || !providerCanBeCalled(provider.name)) continue;
+    try {
+      const vectors: number[][] = [];
+      for (let start = 0; start < chunks.length; start += EMBEDDING_BATCH_SIZE) {
+        vectors.push(...(await provider.embedBatch(
+          chunks.slice(start, start + EMBEDDING_BATCH_SIZE),
+        )));
+      }
+      const records = chunks.map((content, chunkIndex) => ({
+        id: stableUuid(`${document.documentId}:${chunkIndex}`),
+        content,
+        chunkIndex,
+        vector: vectors[chunkIndex],
+        embeddingModel: provider.model,
+      }));
+      await indexWeaviateChunks(document, records, config);
+      return true;
+    } catch (error) {
+      recordProviderFailure(provider.name, error);
+      console.error(
+        'Weaviate embedding provider failed; trying the next provider.',
+        {
+          provider: provider.name,
+          status: error instanceof VectorProviderHttpError ? error.status : null,
+        },
+      );
+    }
+  }
+  return false;
 }
 
 export async function indexFootballDocumentVectors(
@@ -471,64 +509,35 @@ export async function indexFootballDocumentVectors(
   const config = getConfig();
 
   if (
-    config.weaviateUrl &&
-    config.weaviateKey &&
-    config.cohereKey &&
-    (document.corpus === 'football_players' ||
-      document.corpus === 'football_staff')
+    document.corpus === 'football_players' ||
+    document.corpus === 'football_staff'
   ) {
-    const weaviateChunks = chunkFootballText(document.content);
-    if (weaviateChunks.length === 0) {
+    const chunks = chunkFootballText(document.content);
+    if (chunks.length === 0) {
       return {
         indexed: false,
         reason: 'empty_after_chunking' as const,
         chunks: 0,
       };
     }
-
-    const vectors: number[][] = [];
-    for (
-      let start = 0;
-      start < weaviateChunks.length;
-      start += EMBEDDING_BATCH_SIZE
-    ) {
-      vectors.push(
-        ...(await embedCohere(
-          weaviateChunks.slice(start, start + EMBEDDING_BATCH_SIZE),
-          'retrieval.passage',
-        )),
-      );
-    }
-
-    const records = weaviateChunks.map((content, chunkIndex) => ({
-      id: stableUuid(`${document.documentId}:${chunkIndex}`),
-      content,
-      chunkIndex,
-      vector: vectors[chunkIndex],
-      embeddingModel: COHERE_EMBEDDING_MODEL,
-    }));
-
-    await indexWeaviateChunks(document, records, config);
+    const indexed = await indexWeaviateSourceDocument(document, chunks, config);
     return {
-      indexed: true,
-      reason: 'weaviate_cohere_indexed' as const,
-      chunks: weaviateChunks.length,
-      provider: 'weaviate' as const,
-      transferStatus: 'complete' as const,
+      indexed,
+      reason: indexed ? 'weaviate_indexed' : 'weaviate_embedding_provider_unavailable',
+      chunks: indexed ? chunks.length : 0,
+      provider: indexed ? 'weaviate' : 'none',
+      transferStatus: indexed ? 'complete' : 'pending',
     };
   }
 
-  const weaviateCorpus =
-    !config.cohereKey &&
-    (document.corpus === 'football_players' ||
-      document.corpus === 'football_staff');
+  const weaviateCorpus = false;
   const pineconeGameReady = Boolean(
     (config.jinaKey || config.mistralKey) &&
       config.pineconeHost &&
       config.pineconeKey,
   );
   const weaviateFallbackReady = Boolean(
-    (config.jinaKey || config.cohereKey) &&
+    (config.jinaKey || config.cohereKey || config.mistralKey) &&
       config.weaviateUrl &&
       config.weaviateKey,
   );
@@ -537,22 +546,6 @@ export async function indexFootballDocumentVectors(
     return {
       indexed: false,
       reason: 'embedding_provider_not_configured' as const,
-      chunks: 0,
-    };
-  }
-
-  if (weaviateCorpus && !config.jinaKey) {
-    return {
-      indexed: false,
-      reason: 'weaviate_embedding_provider_requires_jina' as const,
-      chunks: 0,
-    };
-  }
-
-  if (weaviateCorpus && !(config.weaviateUrl && config.weaviateKey)) {
-    return {
-      indexed: false,
-      reason: 'weaviate_not_configured' as const,
       chunks: 0,
     };
   }
@@ -573,7 +566,6 @@ export async function indexFootballDocumentVectors(
   }
 
   if (
-    !weaviateCorpus &&
     document.corpus !== 'football_games' &&
     !(config.qdrantUrl && config.qdrantKey) &&
     !weaviateFallbackReady
@@ -628,7 +620,6 @@ export async function indexFootballDocumentVectors(
 
   if (
     config.cohereKey &&
-    !weaviateCorpus &&
     document.corpus !== 'football_games'
   ) {
     if (!(config.qdrantUrl && config.qdrantKey)) {
@@ -744,15 +735,19 @@ export async function indexFootballDocumentVectors(
       );
     }
 
-    await indexWeaviateSourceDocument(document, chunks, config);
+    const weaviateIndexed = await indexWeaviateSourceDocument(
+      document,
+      chunks,
+      config,
+    );
 
     return {
       indexed: true,
       reason: 'qdrant_cohere_indexed' as const,
       chunks: chunks.length,
       provider: 'qdrant' as const,
-      crossIndexed: ['weaviate'],
-      transferStatus: 'complete' as const,
+      crossIndexed: weaviateIndexed ? ['weaviate'] : [],
+      transferStatus: weaviateIndexed ? 'complete' : 'pending',
     };
   }
 
@@ -780,17 +775,6 @@ export async function indexFootballDocumentVectors(
       ? MISTRAL_EMBEDDING_MODEL
       : EMBEDDING_MODEL,
   }));
-
-  if (weaviateCorpus) {
-    await indexWeaviateChunks(document, records, config);
-    return {
-      indexed: true,
-      reason: 'weaviate_indexed_search_pending' as const,
-      chunks: chunks.length,
-      provider: 'weaviate' as const,
-      transferStatus: 'complete' as const,
-    };
-  }
 
   if (document.corpus !== 'football_games') {
     await requestJson(
@@ -958,7 +942,7 @@ export async function indexFootballDocumentVectors(
     chunks: chunks.length,
     provider: primaryProvider,
     crossIndexed: weaviateIndexed ? ['weaviate'] : [],
-    transferStatus: 'complete',
+    transferStatus: weaviateIndexed ? 'complete' : 'pending',
   };
 }
 
@@ -1522,6 +1506,18 @@ export async function searchFootballVectors(
   if (mistralQueryVector && config.qdrantUrl && config.qdrantKey) {
     tasks.push(
       searchMistralVectorCollection(mistralQueryVector, safeLimit, config),
+    );
+  }
+
+  if (mistralQueryVector && config.weaviateUrl && config.weaviateKey) {
+    tasks.push(
+      searchWeaviateVectorCollection(
+        query,
+        mistralQueryVector,
+        safeLimit,
+        config,
+        MISTRAL_EMBEDDING_MODEL,
+      ),
     );
   }
 
