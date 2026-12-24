@@ -34,6 +34,7 @@ export type FootballVectorIndexResult = {
   intendedProvider?: 'qdrant' | 'pinecone';
   crossIndexed?: string[];
   transferStatus?: 'complete' | 'pending';
+  embeddingModel?: string;
 };
 
 export type FootballVectorMatch = {
@@ -501,6 +502,60 @@ async function indexWeaviateSourceDocument(
     }
   }
   return false;
+}
+
+export async function indexFootballDocumentMistralWeaviateOnly(
+  document: NormalizedFootballDocument,
+): Promise<FootballVectorIndexResult> {
+  const config = getConfig();
+  if (!config.mistralKey || !config.weaviateUrl || !config.weaviateKey) {
+    throw new Error(
+      'MISTRAL_API_KEY, WEAVIATE_URL and WEAVIATE_API_KEY are required for the Mistral Weaviate backfill.',
+    );
+  }
+
+  const chunks = chunkFootballText(document.content);
+  if (chunks.length === 0) {
+    return {
+      indexed: false,
+      reason: 'empty_after_chunking',
+      chunks: 0,
+      provider: 'none',
+      transferStatus: 'pending',
+    };
+  }
+
+  try {
+    const vectors: number[][] = [];
+    for (let start = 0; start < chunks.length; start += EMBEDDING_BATCH_SIZE) {
+      vectors.push(
+        ...(await embedMistral(
+          chunks.slice(start, start + EMBEDDING_BATCH_SIZE),
+        )),
+      );
+    }
+
+    const records = chunks.map((content, chunkIndex) => ({
+      id: stableUuid(`${document.documentId}:${chunkIndex}`),
+      content,
+      chunkIndex,
+      vector: vectors[chunkIndex],
+      embeddingModel: MISTRAL_EMBEDDING_MODEL,
+    }));
+    await indexWeaviateChunks(document, records, config);
+
+    return {
+      indexed: true,
+      reason: 'weaviate_mistral_indexed',
+      chunks: chunks.length,
+      provider: 'weaviate',
+      embeddingModel: MISTRAL_EMBEDDING_MODEL,
+      transferStatus: 'complete',
+    };
+  } catch (error) {
+    recordProviderFailure('mistral', error);
+    throw error;
+  }
 }
 
 export async function indexFootballDocumentVectors(
