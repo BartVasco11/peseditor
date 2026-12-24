@@ -597,7 +597,7 @@ export async function POST(request: Request) {
         reviewFlags: ['synthetic_test'],
         relatedSources: [],
       },
-      vector: Array.from({ length: 1024 }, () => 0),
+      vector: Array.from({ length: 1024 }, (_, index) => (index === 0 ? 1 : 0)),
     };
     let batchResult: Record<string, unknown> | null = null;
     let operationError: string | null = null;
