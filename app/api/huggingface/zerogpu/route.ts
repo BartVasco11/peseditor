@@ -43,7 +43,6 @@ async function getContext() {
     id?: string;
     private?: boolean;
     author?: string;
-    runtime?: { stage?: string; hardware?: string; requestedHardware?: string };
   };
 
   if (metadata.id?.toLowerCase() !== repoId.toLowerCase()
@@ -54,7 +53,26 @@ async function getContext() {
     };
   }
 
-  return { token, userName: user.name, repoId, spaceHost, runtime: metadata.runtime ?? {} };
+  const runtimeResponse = await fetch(`https://huggingface.co/api/spaces/${repoId}/runtime`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+  });
+  if (!runtimeResponse.ok) {
+    return {
+      response: NextResponse.json({
+        status: 'runtime_unavailable',
+        repoId,
+        httpStatus: runtimeResponse.status,
+      }, { status: 502 }),
+    };
+  }
+  const runtime = await runtimeResponse.json() as {
+    stage?: string;
+    hardware?: string;
+    requestedHardware?: string;
+  };
+
+  return { token, userName: user.name, repoId, spaceHost, runtime };
 }
 
 export async function GET() {
