@@ -21,7 +21,21 @@ export const postRequestBodySchema = z.object({
     role: z.enum(['user']),
     parts: z.array(partSchema),
   }),
-  selectedChatModel: z.enum(['chat-model', 'chat-model-reasoning']),
+  conversationMessages: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        role: z.enum(['user', 'assistant']),
+        parts: z.array(partSchema),
+      }),
+    )
+    .max(80)
+    .optional(),
+  selectedChatModel: z.enum([
+    'chat-model',
+    'chat-model-reasoning',
+    'chat-model-zerogpu',
+  ]),
   selectedVisibilityType: z.enum(['public', 'private']),
 });
 
