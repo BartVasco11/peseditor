@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       if (bypassSecret) {
         nextUrl.searchParams.set('x-vercel-protection-bypass', bypassSecret);
       }
-      await new Client({ token: qstashToken }).publishJSON({
+      await new Client({ token: qstashToken, baseUrl: 'https://qstash-us-east-1.upstash.io' }).publishJSON({
         url: nextUrl.toString(),
         body: { event: 'weaviate-mistral-backfill-batch', runId },
         retries: 3,
@@ -234,7 +234,7 @@ export async function POST(request: Request) {
       nextUrl.searchParams.set('x-vercel-protection-bypass', bypassSecret);
     }
     if (remaining > 0) {
-      await new Client({ token: qstashToken }).publishJSON({
+      await new Client({ token: qstashToken, baseUrl: 'https://qstash-us-east-1.upstash.io' }).publishJSON({
         url: nextUrl.toString(),
         body: { event: 'weaviate-mistral-backfill-batch', runId },
         retries: 3,
