@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createRepo, uploadFiles, whoAmI } from '@huggingface/hub';
+import { uploadFiles, whoAmI } from '@huggingface/hub';
 import { auth } from '@/app/(auth)/auth';
 
 export const runtime = 'nodejs';
@@ -26,7 +26,7 @@ pinned: false
 Private Gradio Space for PESEditor, using the free Hugging Face ZeroGPU hardware tier when the account is eligible.
 
 - Model: ${MODEL_ID}
-- API: Gradio endpoint `/predict`
+- API: Gradio endpoint /predict
 - Intended use: low-volume PESEditor inference tests
 - No paid hardware is requested by this repository.
 `;
@@ -153,13 +153,27 @@ export async function POST(_request: NextRequest) {
 
     let created = false;
     if (existing.status === 404) {
-      await createRepo({
-        repo: { type: 'space', name: repoId },
-        accessToken: token,
-        private: true,
-        sdk: 'gradio',
-        hardware: 'zero-a10g',
+      const createResponse = await fetch('https://huggingface.co/api/repos/create', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          name: SPACE_NAME,
+          organization: username,
+          visibility: 'private',
+          type: 'space',
+          sdk: 'gradio',
+          hardware: 'zero-a10g',
+        }),
+        cache: 'no-store',
       });
+      if (!createResponse.ok) {
+        const detail = await createResponse.text().catch(() => '');
+        throw new Error(`space_create_http_${createResponse.status}:${detail.slice(0, 700)}`);
+      }
       created = true;
     } else if (!existing.ok) {
       const detail = await existing.text().catch(() => '');
@@ -171,6 +185,22 @@ export async function POST(_request: NextRequest) {
       }
       if (metadata.private !== true) {
         return NextResponse.json({ status: 'blocked', reason: 'existing_space_is_not_private; refusing_to_change_visibility_automatically', repoId }, { status: 409 });
+      }
+      if (metadata.runtime?.hardware !== 'zero-a10g') {
+        const hardwareResponse = await fetch(`https://huggingface.co/api/spaces/${repoId}/hardware`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ hardware: 'zero-a10g' }),
+          cache: 'no-store',
+        });
+        if (!hardwareResponse.ok) {
+          const detail = await hardwareResponse.text().catch(() => '');
+          throw new Error(`space_hardware_http_${hardwareResponse.status}:${detail.slice(0, 700)}`);
+        }
       }
     }
 
