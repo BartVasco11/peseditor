@@ -190,10 +190,13 @@ async function discussionSmoke(createToken: string, readToken: string, deleteTok
     if (!deleted.ok) throw new Error(`discussion_delete_http_${deleted.status}`);
 
     const verify = await hubRequest(readToken, discussionPath);
-    steps.verifyDeleted = verify.status === 404
-      ? { status: 'passed' }
+    // The Hub may return 410 Gone for a deleted discussion instead of 404.
+    // Both responses confirm that the discussion is no longer retrievable.
+    const discussionGone = verify.status === 404 || verify.status === 410;
+    steps.verifyDeleted = discussionGone
+      ? { status: 'passed', httpStatus: verify.status, meaning: verify.status === 410 ? 'gone' : 'not_found' }
       : { status: 'failed', httpStatus: verify.status };
-    if (verify.status !== 404) throw new Error(`discussion_still_exists_http_${verify.status}`);
+    if (!discussionGone) throw new Error(`discussion_still_exists_http_${verify.status}`);
     return { status: 'passed', repoId, discussionNum, steps };
   } catch (error) {
     return { status: 'failed', repoId, discussionNum: discussionNum || undefined, error: error instanceof Error ? error.message : 'discussion_smoke_failed', steps };
