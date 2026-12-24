@@ -194,8 +194,14 @@ export async function POST(_request: NextRequest) {
         const detail = await runtimeResponse.text().catch(() => '');
         throw new Error(`space_runtime_http_${runtimeResponse.status}:${detail.slice(0, 500)}`);
       }
-      const spaceRuntime = await runtimeResponse.json() as { hardware?: string };
-      if (spaceRuntime.hardware !== 'zero-a10g') {
+      const spaceRuntime = await runtimeResponse.json() as {
+        hardware?: string | { current?: string; requested?: string };
+      };
+      const activeHardware =
+        typeof spaceRuntime.hardware === 'string'
+          ? spaceRuntime.hardware
+          : spaceRuntime.hardware?.current ?? spaceRuntime.hardware?.requested;
+      if (activeHardware !== 'zero-a10g') {
         const hardwareResponse = await fetch(`https://huggingface.co/api/spaces/${repoId}/hardware`, {
           method: 'POST',
           headers: {
