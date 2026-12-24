@@ -97,6 +97,19 @@ export async function createGuestUser() {
       code: dbError?.code,
       message: dbError?.message,
     });
+
+    // A Neon quota lock must not prevent access to stateless integration pages.
+    // This temporary identity is intentionally not persisted; database-backed
+    // chat operations still require the application database to be available.
+    if (dbError?.code === '53000') {
+      const fallbackId = generateUUID();
+      const fallbackEmail = `guest-${Date.now()}-${fallbackId.slice(0, 8)}`;
+      console.warn(
+        'createGuestUser issued an ephemeral session because the database quota is exhausted',
+      );
+      return [{ id: fallbackId, email: fallbackEmail }];
+    }
+
     throw new ChatSDKError(
       'bad_request:database',
       'Failed to create guest user',
