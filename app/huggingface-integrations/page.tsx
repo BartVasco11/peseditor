@@ -33,6 +33,10 @@ export default function HuggingFaceIntegrationsPage() {
   const [permissionResults, setPermissionResults] = useState<Record<string, Result>>({});
   const [loading, setLoading] = useState<string | null>(null);
   const [permissionLoading, setPermissionLoading] = useState<string | null>(null);
+  const [zeroGpuProvision, setZeroGpuProvision] = useState<Result | null>(null);
+  const [zeroGpuStatus, setZeroGpuStatus] = useState<Result | null>(null);
+  const [zeroGpuSmoke, setZeroGpuSmoke] = useState<Result | null>(null);
+  const [zeroGpuLoading, setZeroGpuLoading] = useState<string | null>(null);
 
   async function refreshStatus() {
     const response = await fetch('/api/huggingface/oauth/status', { cache: 'no-store' });
@@ -81,6 +85,30 @@ export default function HuggingFaceIntegrationsPage() {
       }));
     } finally {
       setPermissionLoading(null);
+    }
+  }
+
+  async function runZeroGpu(action: 'provision' | 'status' | 'smoke') {
+    setZeroGpuLoading(action);
+    const endpoint = '/api/huggingface/zerogpu';
+    try {
+      const response = action === 'provision'
+        ? await fetch(`${endpoint}/provision`, { method: 'POST' })
+        : await fetch(endpoint, { method: action === 'smoke' ? 'POST' : 'GET' });
+      const data = (await response.json()) as Result;
+      if (action === 'provision') setZeroGpuProvision(data);
+      if (action === 'status') setZeroGpuStatus(data);
+      if (action === 'smoke') setZeroGpuSmoke(data);
+    } catch (error) {
+      const failure: Result = {
+        status: 'failed',
+        error: error instanceof Error ? error.message : 'zerogpu_request_failed',
+      };
+      if (action === 'provision') setZeroGpuProvision(failure);
+      if (action === 'status') setZeroGpuStatus(failure);
+      if (action === 'smoke') setZeroGpuSmoke(failure);
+    } finally {
+      setZeroGpuLoading(null);
     }
   }
 
@@ -152,6 +180,57 @@ export default function HuggingFaceIntegrationsPage() {
             )}
           </article>
         ))}
+      </section>
+
+      <section className="rounded-xl border p-5">
+        <h2 className="text-lg font-semibold">Inferência gratuita — Hugging Face Spaces ZeroGPU</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Esta integração cria um Space privado na sua conta pessoal, usando o hardware ZeroGPU gratuito quando a conta for elegível. Não solicita hardware pago nem cria Inference Endpoints dedicados. A execução de inferência consome a cota diária gratuita de GPU da Hugging Face.
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Modelo de teste: Qwen3-4B-Instruct-2507. A hospedagem ZeroGPU gratuita depende dos requisitos de elegibilidade da conta pessoal, incluindo e-mail verificado e conta com mais de 30 dias.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            disabled={zeroGpuLoading !== null}
+            onClick={() => void runZeroGpu('provision')}
+          >
+            {zeroGpuLoading === 'provision' ? 'Provisionando…' : 'Provisionar Space privado'}
+          </button>
+          <button
+            className="rounded-md border px-4 py-2 text-sm disabled:opacity-50"
+            disabled={zeroGpuLoading !== null}
+            onClick={() => void runZeroGpu('status')}
+          >
+            {zeroGpuLoading === 'status' ? 'Consultando…' : 'Verificar runtime'}
+          </button>
+          <button
+            className="rounded-md border px-4 py-2 text-sm disabled:opacity-50"
+            disabled={zeroGpuLoading !== null || zeroGpuStatus?.status !== 'running'}
+            onClick={() => void runZeroGpu('smoke')}
+          >
+            {zeroGpuLoading === 'smoke' ? 'Executando inferência…' : 'Executar inferência real'}
+          </button>
+        </div>
+        {zeroGpuProvision && (
+          <div className="mt-4">
+            <h3 className="text-sm font-semibold">Provisionamento</h3>
+            <pre className="mt-2 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(zeroGpuProvision, null, 2)}</pre>
+          </div>
+        )}
+        {zeroGpuStatus && (
+          <div className="mt-4">
+            <h3 className="text-sm font-semibold">Estado do Space</h3>
+            <pre className="mt-2 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(zeroGpuStatus, null, 2)}</pre>
+          </div>
+        )}
+        {zeroGpuSmoke && (
+          <div className="mt-4">
+            <h3 className="text-sm font-semibold">Teste de inferência</h3>
+            <pre className="mt-2 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(zeroGpuSmoke, null, 2)}</pre>
+          </div>
+        )}
       </section>
 
       <p className="text-xs text-muted-foreground">
