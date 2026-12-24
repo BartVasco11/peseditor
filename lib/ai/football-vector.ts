@@ -1441,6 +1441,23 @@ export async function searchFootballVectors(
     }
   }
 
+  let queryVector: number[] | null = null;
+  if (config.jinaKey && providerCanBeCalled('jina')) {
+    try {
+      [queryVector] = await embed([query], 'retrieval.query');
+    } catch (error) {
+      recordProviderFailure('jina', error);
+      console.error(
+        'Jina vector retrieval failed.',
+        error instanceof VectorProviderHttpError
+          ? `HTTP ${error.status}`
+          : 'network_or_unknown',
+      );
+    }
+  }
+
+  const tasks: Promise<FootballVectorMatch[]>[] = [];
+
   if (mistralQueryVector && config.pineconeHost && config.pineconeKey) {
     tasks.push(
       requestJson<{
@@ -1501,23 +1518,6 @@ export async function searchFootballVectors(
       ),
     );
   }
-
-  let queryVector: number[] | null = null;
-  if (config.jinaKey && providerCanBeCalled('jina')) {
-    try {
-      [queryVector] = await embed([query], 'retrieval.query');
-    } catch (error) {
-      recordProviderFailure('jina', error);
-      console.error(
-        'Jina vector retrieval failed.',
-        error instanceof VectorProviderHttpError
-          ? `HTTP ${error.status}`
-          : 'network_or_unknown',
-      );
-    }
-  }
-
-  const tasks: Promise<FootballVectorMatch[]>[] = [];
 
   if (mistralQueryVector && config.qdrantUrl && config.qdrantKey) {
     tasks.push(
