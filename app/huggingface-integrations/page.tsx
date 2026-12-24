@@ -75,6 +75,7 @@ export default function HuggingFaceIntegrationsPage() {
           <a className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" href="/api/huggingface/oauth/start">
             Conectar Hugging Face
           </a>
+          <a className="rounded-md border px-4 py-2 text-sm" href="https://huggingface.co/settings/tokens/new?preset=full-access&displayName=PES-CRUD-Agent&orgs=PESEditor" target="_blank" rel="noreferrer">Criar HF_TOKEN com preset full-access</a>
           <button className="rounded-md border px-4 py-2 text-sm" onClick={() => void refreshStatus()}>
             Atualizar status
           </button>
