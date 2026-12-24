@@ -1,26 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
+import { createRepo, deleteRepo, uploadFiles, whoAmI } from '@huggingface/hub';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-type HubIdentity = { name?: string };
-
-async function hubRequest(
-  token: string,
-  url: string,
-  init: RequestInit = {},
-) {
-  const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${token}`);
-  headers.set('User-Agent', 'PESEditor-Hub-CRUD-Smoke/1.0');
-  return fetch(url, { ...init, headers, cache: 'no-store' });
+async function identity(accessToken: string): Promise<string> {
+  const user = await whoAmI({ accessToken });
+  return user.name;
 }
 
-async function identity(token: string): Promise<HubIdentity> {
-  const response = await hubRequest(token, 'https://huggingface.co/api/whoami-v2');
-  if (!response.ok) throw new Error(`whoami_http_${response.status}`);
-  return (await response.json()) as HubIdentity;
+async function deleteSmokeRepo(accessToken: string, repoId: string) {
+  await deleteRepo({ repo: repoId, accessToken });
 }
 
 async function runCrud(
@@ -33,108 +24,94 @@ async function runCrud(
 ) {
   const repoName = `pes-crud-${label}-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
   const repoId = `${namespace}/${repoName}`;
-  const createResponse = await hubRequest(
-    createToken,
-    'https://huggingface.co/api/repos/create',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'model',
-        name: repoName,
-        private: true,
-      }),
-    },
-  );
-  if (!createResponse.ok) {
-    const detail = (await createResponse.text()).slice(0, 500);
-    throw new Error(`repo_create_http_${createResponse.status}:${detail}`);
-  }
+  let repoCreated = false;
 
-  const uploadUrl = `https://huggingface.co/api/models/${repoId}/upload/main/README.md`;
-  const v1 = `# PESEditor CRUD smoke\\n\\nmode=${label}\\nrevision=1\\n`;
-  const v2 = `# PESEditor CRUD smoke\\n\\nmode=${label}\\nrevision=2\\n`;
-  const upload = async (token: string, content: string) =>
-    hubRequest(token, uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: content,
-    });
-  const read = async (token: string) => {
-    const response = await hubRequest(
-      token,
+  const read = async () => {
+    const response = await fetch(
       `https://huggingface.co/${repoId}/resolve/main/README.md?download=true`,
+      {
+        headers: {
+          Authorization: `Bearer ${readToken}`,
+          'User-Agent': 'PESEditor-Hub-CRUD-Smoke/2.0',
+        },
+        cache: 'no-store',
+      },
     );
     if (!response.ok) throw new Error(`file_read_http_${response.status}`);
     return response.text();
   };
 
-  let createFilePassed = false;
-  let readFilePassed = false;
-  let updateFilePassed = false;
-  let readUpdatedFilePassed = false;
-  const createFile = await upload(writeToken, v1);
-  if (!createFile.ok) {
-    const detail = (await createFile.text()).slice(0, 400);
-    await deleteSmokeRepo(deleteToken, repoName, namespace, repoId);
-    throw new Error(`file_create_http_${createFile.status}:${detail}`);
-  }
-  createFilePassed = true;
+  const upload = async (content: string, commitTitle: string) => {
+    await uploadFiles({
+      repo: repoId,
+      accessToken: writeToken,
+      commitTitle,
+      files: [
+        {
+          path: 'README.md',
+          content: new Blob([content], { type: 'text/markdown' }),
+        },
+      ],
+    });
+  };
 
   try {
-    const readV1 = await read(readToken);
+    await createRepo({
+      repo: { type: 'model', name: repoId },
+      accessToken: createToken,
+      private: true,
+    });
+    repoCreated = true;
+
+    const v1 = `# PESEditor CRUD smoke\n\nmode=${label}\nrevision=1\n`;
+    const v2 = `# PESEditor CRUD smoke\n\nmode=${label}\nrevision=2\n`;
+
+    await upload(v1, 'PESEditor CRUD smoke: create README');
+    const readV1 = await read();
     if (!readV1.includes('revision=1')) throw new Error('read_after_create_mismatch');
-    readFilePassed = true;
 
-    const updateFile = await upload(writeToken, v2);
-    if (!updateFile.ok) {
-      throw new Error(`file_update_http_${updateFile.status}:${(await updateFile.text()).slice(0, 400)}`);
-    }
-    updateFilePassed = true;
-
-    const readV2 = await read(readToken);
+    await upload(v2, 'PESEditor CRUD smoke: update README');
+    const readV2 = await read();
     if (!readV2.includes('revision=2')) throw new Error('read_after_update_mismatch');
-    readUpdatedFilePassed = true;
-  } catch (error) {
-    await deleteSmokeRepo(deleteToken, repoName, namespace, repoId);
-    throw error;
-  }
 
-  await deleteSmokeRepo(deleteToken, repoName, namespace, repoId);
-  return {
-    status: 'passed',
-    repoId,
-    createRepo: true,
-    createFile: createFilePassed,
-    readFile: readFilePassed,
-    updateFile: updateFilePassed,
-    readUpdatedFile: readUpdatedFilePassed,
-    deleteRepo: true,
-  };
-}
+    await deleteSmokeRepo(deleteToken, repoId);
+    repoCreated = false;
 
-async function deleteSmokeRepo(
-  token: string,
-  repoName: string,
-  namespace: string,
-  repoId: string,
-) {
-  const deletion = await hubRequest(
-    token,
-    'https://huggingface.co/api/repos/delete',
-    {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'model',
-        name: repoName,
-      }),
-    },
-  );
-  if (!deletion.ok) {
-    throw new Error(
-      `repo_delete_http_${deletion.status}:${(await deletion.text()).slice(0, 400)};repoId=${repoId}`,
+    const afterDelete = await fetch(
+      `https://huggingface.co/api/models/${repoId}`,
+      {
+        headers: {
+          Authorization: `Bearer ${readToken}`,
+          'User-Agent': 'PESEditor-Hub-CRUD-Smoke/2.0',
+        },
+        cache: 'no-store',
+      },
     );
+    if (afterDelete.status !== 404) {
+      throw new Error(`repo_still_exists_after_delete_http_${afterDelete.status}`);
+    }
+
+    return {
+      status: 'passed',
+      repoId,
+      createRepo: true,
+      createFile: true,
+      readFile: true,
+      updateFile: true,
+      readUpdatedFile: true,
+      deleteRepo: true,
+      verifyDeleted: true,
+    };
+  } catch (error) {
+    if (repoCreated) {
+      try {
+        await deleteSmokeRepo(deleteToken, repoId);
+      } catch (cleanupError) {
+        const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : 'unknown_cleanup_error';
+        throw new Error(`${error instanceof Error ? error.message : 'unknown_hub_error'};cleanup_failed:${cleanupMessage};repoId=${repoId}`);
+      }
+    }
+    throw error;
   }
 }
 
@@ -156,27 +133,27 @@ export async function POST(request: NextRequest) {
 
   try {
     if (mode === 'oauth' && oauthToken) {
-      const user = await identity(oauthToken);
-      const result = await runCrud(oauthToken, oauthToken, oauthToken, oauthToken, user.name ?? '', 'oauth');
-      return NextResponse.json({ mode, username: user.name, result });
+      const username = await identity(oauthToken);
+      const result = await runCrud(oauthToken, oauthToken, oauthToken, oauthToken, username, 'oauth');
+      return NextResponse.json({ mode, username, result });
     }
     if (mode === 'token' && patToken) {
-      const user = await identity(patToken);
-      const result = await runCrud(patToken, patToken, patToken, patToken, user.name ?? '', 'token');
-      return NextResponse.json({ mode, username: user.name, result });
+      const username = await identity(patToken);
+      const result = await runCrud(patToken, patToken, patToken, patToken, username, 'token');
+      return NextResponse.json({ mode, username, result });
     }
     if (mode === 'combined' && oauthToken && patToken) {
       const [oauthUser, patUser] = await Promise.all([identity(oauthToken), identity(patToken)]);
-      if (!oauthUser.name || oauthUser.name !== patUser.name) {
+      if (!oauthUser || oauthUser !== patUser) {
         return NextResponse.json(
-          { status: 'blocked', reason: 'oauth_and_hf_token_must_belong_to_same_hugging_face_user', oauthUser: oauthUser.name, tokenUser: patUser.name },
+          { status: 'blocked', reason: 'oauth_and_hf_token_must_belong_to_same_hugging_face_user', oauthUser, tokenUser: patUser },
           { status: 409 },
         );
       }
-      const result = await runCrud(oauthToken, patToken, oauthToken, patToken, oauthUser.name, 'combined');
+      const result = await runCrud(oauthToken, patToken, oauthToken, patToken, oauthUser, 'combined');
       return NextResponse.json({
         mode,
-        username: oauthUser.name,
+        username: oauthUser,
         identityMatches: true,
         sequence: 'OAuth creates repository; HF_TOKEN writes file; OAuth reads; HF_TOKEN updates; OAuth reads update; HF_TOKEN deletes repository.',
         result,
