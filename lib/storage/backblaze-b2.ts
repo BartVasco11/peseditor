@@ -22,25 +22,12 @@ export type BackblazeObjectHead = {
   sha256: string | null;
 };
 
-function getBackblazeConfig(
-  access: 'read' | 'write' = 'write',
-): BackblazeConfig {
+function getBackblazeConfig(): BackblazeConfig {
   const endpointValue = process.env.BACKBLAZE_B2_ENDPOINT;
   const region = process.env.BACKBLAZE_B2_REGION;
   const bucket = process.env.BACKBLAZE_B2_BUCKET;
-  const writeKeyId = process.env.BACKBLAZE_B2_KEY_ID;
-  const writeApplicationKey = process.env.BACKBLAZE_B2_APPLICATION_KEY;
-  const readKeyId = process.env.BACKBLAZE_B2_READ_KEY_ID;
-  const readApplicationKey = process.env.BACKBLAZE_B2_READ_APPLICATION_KEY;
-
-  if (access === 'read' && Boolean(readKeyId) !== Boolean(readApplicationKey)) {
-    throw new Error('backblaze_b2_read_key_incomplete');
-  }
-
-  const useReadKey =
-    access === 'read' && Boolean(readKeyId && readApplicationKey);
-  const keyId = useReadKey ? readKeyId : writeKeyId;
-  const applicationKey = useReadKey ? readApplicationKey : writeApplicationKey;
+  const keyId = process.env.BACKBLAZE_B2_KEY_ID;
+  const applicationKey = process.env.BACKBLAZE_B2_APPLICATION_KEY;
 
   if (!endpointValue || !region || !bucket || !keyId || !applicationKey) {
     throw new Error('backblaze_b2_not_configured');
@@ -212,7 +199,7 @@ export function createPresignedGetUrl(input: {
   objectKey: string;
   expiresInSeconds?: number;
 }) {
-  const config = getBackblazeConfig('read');
+  const config = getBackblazeConfig();
   const objectKey = validateBackblazeObjectKey(input.objectKey);
   const expiresInSeconds = input.expiresInSeconds ?? 900;
 
@@ -312,7 +299,7 @@ export async function deleteBackblazeObject(
 export async function headBackblazeObject(
   objectKey: string,
 ): Promise<BackblazeObjectHead | null> {
-  const config = getBackblazeConfig('read');
+  const config = getBackblazeConfig();
   const path = objectPath(config, objectKey);
   const url = config.endpoint.origin + path;
   const amzDate = amzTimestamp();
