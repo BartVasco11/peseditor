@@ -15,7 +15,7 @@ export const maxDuration = 30;
 function hasValidLocalIngestionSecret(request: Request): boolean {
   const expected = process.env.PES_LOCAL_INGESTION_SECRET ?? '';
   const authorization = request.headers.get('authorization') ?? '';
-  const provided = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
+  const provided = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
   if (!expected || !provided) return false;
   const expectedBytes = Buffer.from(expected, 'utf8');
   const providedBytes = Buffer.from(provided, 'utf8');
