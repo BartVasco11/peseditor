@@ -9,6 +9,7 @@ const WEAVIATE_CLASS = 'FootballKnowledgeIndex';
 const EMBEDDING_DIMENSIONS = 1024;
 const MAX_BATCH_SIZE = 50;
 const ALLOWED_EMBEDDING_MODELS = new Set([
+  'mistral-embed',
   'embed-multilingual-v3.0',
   'jina-embeddings-v3',
 ]);
