@@ -76,95 +76,68 @@ export async function POST(request: Request) {
 
     const db = await getPESMongoDb();
     const collection = db.collection('football_document_ingestion');
-    const pendingFilter = {
+    const baseFilter = {
       'curation.reviewStatus': 'approved_for_ingestion',
       corpus: { $in: ['football_players', 'football_staff'] },
+    };
+    const inProgressFilter = {
+      ...baseFilter,
+      'vectorIndex.reason': 'weaviate_mistral_backfill_in_progress',
+    };
+    const pendingFilter = {
+      ...baseFilter,
       'vectorIndex.reason': 'awaiting_weaviate_indexing',
     };
-    const source = await collection.findOne(pendingFilter, {
-      sort: { documentId: 1 },
-    });
+    const source =
+      (await collection.findOne(inProgressFilter, { sort: { _id: 1 } })) ??
+      (await collection.findOne(pendingFilter, { sort: { _id: 1 } }));
 
     if (!source) {
+      const remaining = await collection.countDocuments({
+        ...baseFilter,
+        'vectorIndex.reason': {
+          $in: [
+            'awaiting_weaviate_indexing',
+            'weaviate_mistral_backfill_in_progress',
+          ],
+        },
+      });
       const failed = await collection.countDocuments({
         'vectorIndex.backfillRunId': runId,
         'vectorIndex.reason': 'weaviate_backfill_validation_failed',
       });
       return NextResponse.json({
-        status: 'completed',
+        status: remaining === 0 ? 'completed' : 'waiting',
         runId,
-        remaining: 0,
+        remaining,
         validationFailures: failed,
       });
     }
 
     const sourceRecord = source as Record<string, unknown>;
-    const curation = (sourceRecord.curation ?? {}) as Record<string, unknown>;
-    const asStringArray = (value: unknown) =>
-      Array.isArray(value)
-        ? value.filter(
-            (item): item is string =>
-              typeof item === 'string' && item.trim().length > 0,
-          )
-        : [];
-    let document;
-    try {
-      document = normalizeFootballDocument({
-        sourceUrl: sourceRecord.sourceUrl,
-        sourceProvider: sourceRecord.sourceProvider,
-        title: sourceRecord.title,
-        content: sourceRecord.content,
-        language: sourceRecord.language,
-        corpus: sourceRecord.corpus,
-        sourceKind: sourceRecord.sourceKind,
-        collectedAt: sourceRecord.collectedAt,
-        historicalReferenceDate:
-          typeof sourceRecord.historicalReferenceDate === 'string'
-            ? sourceRecord.historicalReferenceDate
-            : undefined,
-        referencePeriodStart:
-          typeof sourceRecord.referencePeriodStart === 'string'
-            ? sourceRecord.referencePeriodStart
-            : undefined,
-        referencePeriodEnd:
-          typeof sourceRecord.referencePeriodEnd === 'string'
-            ? sourceRecord.referencePeriodEnd
-            : undefined,
-        relatedSources: asStringArray(sourceRecord.relatedSources),
-        entityRecord: sourceRecord.entityRecord,
-        curation: {
-          reviewStatus: curation.reviewStatus,
-          verificationStatus: curation.verificationStatus,
-          reliability: curation.reliability,
-          queueStatus: curation.queueStatus,
-          suggestedRoute: curation.suggestedRoute,
-          sourceDocument: curation.sourceDocument,
-          sourceParagraphs: Array.isArray(curation.sourceParagraphs)
-            ? curation.sourceParagraphs
-            : [],
-          sourceTiers: asStringArray(curation.sourceTiers),
-          captureMethod: curation.captureMethod,
-          captureCompleteness: curation.captureCompleteness,
-          curatorialUse: curation.curatorialUse,
-          reviewFlags: asStringArray(curation.reviewFlags),
-        },
-      });
-    } catch (error) {
-      const documentId =
-        typeof sourceRecord.documentId === 'string'
-          ? sourceRecord.documentId
-          : '';
+    const documentId =
+      typeof sourceRecord.documentId === 'string'
+        ? sourceRecord.documentId
+        : '';
+    const document =
+      source as unknown as Parameters<
+        typeof indexFootballDocumentMistralWeaviateOnly
+      >[0];
+    const existingVectorIndex = (sourceRecord.vectorIndex ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const content =
+      typeof sourceRecord.content === 'string' ? sourceRecord.content : '';
+    if (!documentId || content.trim().length < 40) {
       await collection.updateOne(
-        { documentId },
+        { _id: source._id },
         {
           $set: {
             'vectorIndex.indexed': false,
             'vectorIndex.reason': 'weaviate_backfill_validation_failed',
             'vectorIndex.backfillRunId': runId,
-            'vectorIndex.backfillError':
-              error instanceof Error
-                ? error.message.slice(0, 300)
-                : 'document_validation_failed',
+            'vectorIndex.backfillError': 'missing_document_id_or_usable_content',
             updatedAt: new Date().toISOString(),
           },
         },
@@ -185,18 +158,25 @@ export async function POST(request: Request) {
       return NextResponse.json({
         status: 'skipped_invalid_document',
         runId,
-        documentId,
+        documentId: documentId || null,
         nextScheduled: true,
       });
     }
 
-    const indexed = await indexFootballDocumentMistralWeaviateOnly(document);
+    const startChunk =
+      typeof existingVectorIndex.mistralBackfillNextChunk === 'number'
+        ? existingVectorIndex.mistralBackfillNextChunk
+        : 0;
+    const indexed = await indexFootballDocumentMistralWeaviateOnly(document, {
+      startChunk,
+      maxChunks: 100,
+    });
     if (!indexed.indexed || indexed.embeddingModel !== 'mistral-embed') {
       return NextResponse.json(
         {
           status: 'failed',
           runId,
-          documentId: document.documentId,
+          documentId,
           reason: indexed.reason ?? 'mistral_embedding_not_confirmed',
         },
         { status: 503 },
@@ -204,30 +184,47 @@ export async function POST(request: Request) {
     }
 
     const now = new Date().toISOString();
+    const complete = indexed.complete === true;
     await collection.updateOne(
-      { documentId: document.documentId },
+      { _id: source._id },
       {
         $set: {
-          'vectorIndex.indexed': true,
-          'vectorIndex.reason': 'weaviate_mistral_backfill',
-          'vectorIndex.chunks': indexed.chunks,
+          'vectorIndex.indexed': complete,
+          'vectorIndex.reason': complete
+            ? 'weaviate_mistral_backfill'
+            : 'weaviate_mistral_backfill_in_progress',
+          'vectorIndex.chunks': indexed.totalChunks ?? indexed.nextChunk ?? 0,
           'vectorIndex.provider': 'weaviate',
           'vectorIndex.targetStore': 'weaviate',
           'vectorIndex.embeddingModel': indexed.embeddingModel,
-          'vectorIndex.mistralIndexed': true,
-          'vectorIndex.mistralChunks': indexed.chunks,
+          'vectorIndex.mistralIndexed': complete,
+          'vectorIndex.mistralChunks': indexed.totalChunks ?? indexed.nextChunk ?? 0,
+          'vectorIndex.mistralChunksIndexed': indexed.nextChunk ?? 0,
+          'vectorIndex.mistralChunksTotal': indexed.totalChunks ?? 0,
+          'vectorIndex.mistralBackfillNextChunk': indexed.nextChunk ?? 0,
+          'vectorIndex.mistralBackfillStatus': complete
+            ? 'completed'
+            : 'in_progress',
           'vectorIndex.mistralCollection': 'FootballKnowledgeIndex',
           'vectorIndex.mistralEmbeddingModel': indexed.embeddingModel,
-          'vectorIndex.mistralIndexedAt': now,
-          'vectorIndex.transferStatus': 'complete',
+          'vectorIndex.mistralIndexedAt': complete ? now : null,
+          'vectorIndex.transferStatus': complete ? 'complete' : 'pending',
           'vectorIndex.backfillRunId': runId,
-          'vectorIndex.backfilledAt': now,
+          'vectorIndex.backfilledAt': complete ? now : null,
           updatedAt: now,
         },
       },
     );
 
-    const remaining = await collection.countDocuments(pendingFilter);
+    const remaining = await collection.countDocuments({
+      ...baseFilter,
+      'vectorIndex.reason': {
+        $in: [
+          'awaiting_weaviate_indexing',
+          'weaviate_mistral_backfill_in_progress',
+        ],
+      },
+    });
     const nextUrl = new URL('/api/qstash/football-ingestion', request.url);
     const bypassSecret =
       process.env.PES_VERCEL_BYPASS_SECRET ??
@@ -245,11 +242,13 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({
-      status: remaining === 0 ? 'completed' : 'document_indexed',
+      status: complete ? 'document_completed' : 'document_chunk_batch_indexed',
       runId,
-      documentId: document.documentId,
-      corpus: document.corpus,
-      chunks: indexed.chunks,
+      documentId,
+      corpus: sourceRecord.corpus,
+      chunksProcessed: indexed.chunks,
+      totalChunks: indexed.totalChunks,
+      nextChunk: indexed.nextChunk,
       embeddingModel: indexed.embeddingModel,
       remaining,
       nextScheduled: remaining > 0,
