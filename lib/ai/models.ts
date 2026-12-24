@@ -17,4 +17,9 @@ export const chatModels: Array<ChatModel> = [
     name: 'Reasoning model',
     description: 'Uses advanced reasoning',
   },
+  {
+    id: 'chat-model-zerogpu',
+    name: 'Qwen3 4B — ZeroGPU',
+    description: 'Hugging Face ZeroGPU gratuito; texto, sem ferramentas ou histórico persistido',
+  },
 ];
