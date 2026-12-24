@@ -71,26 +71,54 @@ export async function POST(request: Request) {
         { status: 503 },
       );
     }
-    const response = await fetch(
-      weaviateUrl + '/v1/objects?class=FootballKnowledgeIndex&limit=1000',
-      {
+    const objects: Array<{
+      id?: string;
+      properties?: Record<string, unknown>;
+    }> = [];
+    let totalResults = 0;
+    let after: string | undefined;
+    let pagesFetched = 0;
+    for (let page = 0; page < 20; page += 1) {
+      const pageUrl = new URL(weaviateUrl + '/v1/objects');
+      pageUrl.searchParams.set('class', 'FootballKnowledgeIndex');
+      pageUrl.searchParams.set('limit', '1000');
+      if (after) pageUrl.searchParams.set('after', after);
+      const response = await fetch(pageUrl.toString(), {
         headers: { Authorization: 'Bearer ' + weaviateKey },
         cache: 'no-store',
-      },
-    );
-    if (!response.ok) {
-      return NextResponse.json(
-        { status: 'failed', error: 'weaviate_collection_read_failed', httpStatus: response.status },
-        { status: 503 },
-      );
+      });
+      if (!response.ok) {
+        return NextResponse.json(
+          {
+            status: 'failed',
+            error: 'weaviate_collection_read_failed',
+            httpStatus: response.status,
+            page,
+          },
+          { status: 503 },
+        );
+      }
+      const payload = (await response.json()) as {
+        totalResults?: number;
+        objects?: Array<{
+          id?: string;
+          properties?: Record<string, unknown>;
+        }>;
+      };
+      const pageObjects = payload.objects ?? [];
+      totalResults = payload.totalResults ?? totalResults;
+      objects.push(...pageObjects);
+      pagesFetched += 1;
+      const lastId = pageObjects[pageObjects.length - 1]?.id;
+      if (
+        !lastId ||
+        pageObjects.length < 1000 ||
+        (totalResults > 0 && objects.length >= totalResults)
+      ) {
+        break;
+      }
+      after = lastId;
     }
-    const payload = (await response.json()) as {
-      totalResults?: number;
-      objects?: Array<{
-        properties?: Record<string, unknown>;
-      }>;
-    };
-    const objects = payload.objects ?? [];
     const modelCounts: Record<string, number> = {};
     const corpusCounts: Record<string, number> = {};
     const weaviatePlayerStaffIds = new Set<string>();
@@ -154,7 +182,7 @@ export async function POST(request: Request) {
     }
     const summary = {
       status: 'completed',
-      weaviateTotalObjects: payload.totalResults ?? objects.length,
+      weaviateTotalObjects: totalResults || objects.length,
       objectsFetched: objects.length,
       uniqueWeaviateDocuments: new Set(
         objects
@@ -169,7 +197,8 @@ export async function POST(request: Request) {
       corpusCounts,
       missingByReason,
       missingSample,
-      truncated: (payload.totalResults ?? objects.length) > objects.length,
+      pagesFetched,
+      truncated: totalResults > objects.length,
     };
     console.log('Weaviate collection coverage audit', summary);
     return NextResponse.json(summary);
