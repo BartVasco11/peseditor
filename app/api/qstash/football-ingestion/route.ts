@@ -62,6 +62,119 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
   }
 
+  if (message.event === 'weaviate-collection-audit') {
+    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\/+$/, '');
+    const weaviateKey = process.env.WEAVIATE_API_KEY;
+    if (!weaviateUrl || !weaviateKey) {
+      return NextResponse.json(
+        { status: 'failed', error: 'weaviate_configuration_missing' },
+        { status: 503 },
+      );
+    }
+    const response = await fetch(
+      weaviateUrl + '/v1/objects?class=FootballKnowledgeIndex&limit=1000',
+      {
+        headers: { Authorization: 'Bearer ' + weaviateKey },
+        cache: 'no-store',
+      },
+    );
+    if (!response.ok) {
+      return NextResponse.json(
+        { status: 'failed', error: 'weaviate_collection_read_failed', httpStatus: response.status },
+        { status: 503 },
+      );
+    }
+    const payload = (await response.json()) as {
+      totalResults?: number;
+      objects?: Array<{
+        properties?: Record<string, unknown>;
+      }>;
+    };
+    const objects = payload.objects ?? [];
+    const modelCounts: Record<string, number> = {};
+    const corpusCounts: Record<string, number> = {};
+    const weaviatePlayerStaffIds = new Set<string>();
+    for (const object of objects) {
+      const properties = object.properties ?? {};
+      const model =
+        typeof properties.embeddingModel === 'string'
+          ? properties.embeddingModel
+          : 'legacy_or_missing';
+      const corpus =
+        typeof properties.corpus === 'string'
+          ? properties.corpus
+          : 'unknown';
+      modelCounts[model] = (modelCounts[model] ?? 0) + 1;
+      corpusCounts[corpus] = (corpusCounts[corpus] ?? 0) + 1;
+      if (
+        (corpus === 'football_players' || corpus === 'football_staff') &&
+        typeof properties.documentId === 'string'
+      ) {
+        weaviatePlayerStaffIds.add(properties.documentId);
+      }
+    }
+
+    const db = await getPESMongoDb();
+    const sourceDocs = await db
+      .collection('football_document_ingestion')
+      .find({
+        'curation.reviewStatus': 'approved_for_ingestion',
+        corpus: { $in: ['football_players', 'football_staff'] },
+      })
+      .project({ documentId: 1, title: 1, corpus: 1, vectorIndex: 1 })
+      .toArray();
+    const missingByReason: Record<string, number> = {};
+    const missingSample: Array<{
+      documentId: string;
+      title: string;
+      corpus: string;
+      vectorIndexReason: string;
+    }> = [];
+    let presentDocuments = 0;
+    for (const source of sourceDocs) {
+      const documentId =
+        typeof source.documentId === 'string' ? source.documentId : '';
+      if (documentId && weaviatePlayerStaffIds.has(documentId)) {
+        presentDocuments += 1;
+        continue;
+      }
+      const reason =
+        typeof source.vectorIndex?.reason === 'string'
+          ? source.vectorIndex.reason
+          : 'no_vector_index_status';
+      missingByReason[reason] = (missingByReason[reason] ?? 0) + 1;
+      if (missingSample.length < 12) {
+        missingSample.push({
+          documentId,
+          title: typeof source.title === 'string' ? source.title : '',
+          corpus: typeof source.corpus === 'string' ? source.corpus : '',
+          vectorIndexReason: reason,
+        });
+      }
+    }
+    const summary = {
+      status: 'completed',
+      weaviateTotalObjects: payload.totalResults ?? objects.length,
+      objectsFetched: objects.length,
+      uniqueWeaviateDocuments: new Set(
+        objects
+          .map((object) => object.properties?.documentId)
+          .filter((value): value is string => typeof value === 'string'),
+      ).size,
+      weaviatePlayerStaffDocuments: weaviatePlayerStaffIds.size,
+      approvedPlayerStaffDocuments: sourceDocs.length,
+      presentDocuments,
+      missingDocuments: sourceDocs.length - presentDocuments,
+      modelCounts,
+      corpusCounts,
+      missingByReason,
+      missingSample,
+      truncated: (payload.totalResults ?? objects.length) > objects.length,
+    };
+    console.log('Weaviate collection coverage audit', summary);
+    return NextResponse.json(summary);
+  }
+
   if (message.event === 'weaviate-mistral-backfill-batch') {
     const runId = (message.runId ?? message.requestId ?? 'weaviate-mistral-backfill')
       .replace(/[^a-zA-Z0-9_-]/g, '')
