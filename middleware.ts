@@ -15,6 +15,8 @@ export async function middleware(request: NextRequest) {
 
   if (
     pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/huggingface/oauth') ||
+    pathname === '/.well-known/oauth-cimd' ||
     pathname === '/guest-signin' ||
     pathname === '/api/qstash/football-ingestion' ||
     pathname === '/api/football-ingestion/weaviate-batch' ||
