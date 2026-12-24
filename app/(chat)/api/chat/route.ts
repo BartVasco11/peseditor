@@ -207,6 +207,7 @@ export async function POST(request: Request) {
       canonicalPlayerContext,
       footballContext,
       modelMessages: allModelMessages,
+      maxEstimatedInputTokens: isZeroGpuModel ? 3000 : undefined,
     });
     const rollingSummaryMessage = trimmedHistory.rollingSummary
       ? {
