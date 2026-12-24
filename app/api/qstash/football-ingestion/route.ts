@@ -194,6 +194,11 @@ export async function POST(request: Request) {
       pagesFetched,
       truncated: pagesFetched === 20 && objects.length === 20000,
     };
+    await db.collection('weaviate_index_audits').insertOne({
+      auditRunId: message.requestId ?? 'weaviate-collection-audit',
+      createdAt: new Date().toISOString(),
+      ...summary,
+    });
     console.log('Weaviate collection coverage audit', summary);
     return NextResponse.json(summary);
   }
