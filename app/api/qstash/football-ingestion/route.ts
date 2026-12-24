@@ -75,7 +75,6 @@ export async function POST(request: Request) {
       id?: string;
       properties?: Record<string, unknown>;
     }> = [];
-    let totalResults = 0;
     let after: string | undefined;
     let pagesFetched = 0;
     for (let page = 0; page < 20; page += 1) {
@@ -106,7 +105,6 @@ export async function POST(request: Request) {
         }>;
       };
       const pageObjects = payload.objects ?? [];
-      totalResults = payload.totalResults ?? totalResults;
       objects.push(...pageObjects);
       pagesFetched += 1;
       const lastId = pageObjects[pageObjects.length - 1]?.id;
