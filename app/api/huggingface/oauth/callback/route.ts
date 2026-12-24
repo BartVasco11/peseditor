@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(
     new URL(
-      `/api/huggingface/oauth/status?connected=1&writeScopes=${hasWriteScopes ? '1' : '0'}`,
+      `/huggingface-integrations?oauth=connected`,
       baseUrl,
     ),
   );
@@ -86,12 +86,12 @@ export async function GET(request: NextRequest) {
     maxAge,
   };
   response.cookies.set('hf_oauth_access_token', tokenPayload.access_token, cookieOptions);
+  response.cookies.set('hf_oauth_scopes', grantedScopes.join(' '), cookieOptions);
   if (tokenPayload.refresh_token) {
     response.cookies.set('hf_oauth_refresh_token', tokenPayload.refresh_token, cookieOptions);
   }
   response.cookies.delete('hf_oauth_state');
   response.cookies.delete('hf_oauth_verifier');
   response.headers.set('Cache-Control', 'no-store');
-  response.headers.set('X-HF-User', identity.name);
   return response;
 }
