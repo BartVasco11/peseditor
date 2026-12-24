@@ -531,7 +531,7 @@ export async function POST(request: Request) {
 
   if (message.event === 'weaviate-batch-mistral-smoke') {
     const localSecret = process.env.PES_LOCAL_INGESTION_SECRET;
-    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\\/+$/, '');
+    const weaviateUrl = (process.env.WEAVIATE_URL ?? '').replace(/\/+$/, '');
     const weaviateKey = process.env.WEAVIATE_API_KEY;
     if (!localSecret || !weaviateUrl || !weaviateKey) {
       return NextResponse.json(
