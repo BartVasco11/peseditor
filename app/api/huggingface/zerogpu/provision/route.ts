@@ -186,7 +186,16 @@ export async function POST(_request: NextRequest) {
       if (metadata.private !== true) {
         return NextResponse.json({ status: 'blocked', reason: 'existing_space_is_not_private; refusing_to_change_visibility_automatically', repoId }, { status: 409 });
       }
-      if (metadata.runtime?.hardware !== 'zero-a10g') {
+      const runtimeResponse = await fetch(`https://huggingface.co/api/spaces/${repoId}/runtime`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (!runtimeResponse.ok) {
+        const detail = await runtimeResponse.text().catch(() => '');
+        throw new Error(`space_runtime_http_${runtimeResponse.status}:${detail.slice(0, 500)}`);
+      }
+      const spaceRuntime = await runtimeResponse.json() as { hardware?: string };
+      if (spaceRuntime.hardware !== 'zero-a10g') {
         const hardwareResponse = await fetch(`https://huggingface.co/api/spaces/${repoId}/hardware`, {
           method: 'POST',
           headers: {
