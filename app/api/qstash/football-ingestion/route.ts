@@ -307,10 +307,89 @@ export async function POST(request: Request) {
       typeof existingVectorIndex.mistralBackfillNextChunk === 'number'
         ? existingVectorIndex.mistralBackfillNextChunk
         : 0;
-    const indexed = await indexFootballDocumentMistralWeaviateOnly(document, {
-      startChunk,
-      maxChunks: 100,
-    });
+    let indexed: Awaited<
+      ReturnType<typeof indexFootballDocumentMistralWeaviateOnly>
+    >;
+    try {
+      indexed = await indexFootballDocumentMistralWeaviateOnly(document, {
+        startChunk,
+        maxChunks: 100,
+      });
+    } catch (error) {
+      const providerError = error as {
+        status?: unknown;
+        retryAfterMs?: unknown;
+        message?: unknown;
+      };
+      if (providerError.status === 429) {
+        const retryAfterMs =
+          typeof providerError.retryAfterMs === 'number' &&
+          providerError.retryAfterMs > 0
+            ? providerError.retryAfterMs
+            : 300000;
+        const delaySeconds = Math.max(300, Math.ceil(retryAfterMs / 1000));
+        const retryAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
+        await collection.updateOne(
+          { _id: source._id },
+          {
+            $set: {
+              'vectorIndex.mistralBackfillStatus': 'rate_limited',
+              'vectorIndex.mistralBackfillRetryAt': retryAt,
+              'vectorIndex.backfillError': 'mistral_rate_limited',
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        );
+        const retryUrl = new URL('/api/qstash/football-ingestion', request.url);
+        const bypassSecret =
+          process.env.PES_VERCEL_BYPASS_SECRET ??
+          process.env.VERCEL_AUTOMATION_BYPASS_SECRET ??
+          new URL(request.url).searchParams.get('x-vercel-protection-bypass');
+        if (bypassSecret) {
+          retryUrl.searchParams.set('x-vercel-protection-bypass', bypassSecret);
+        }
+        await new Client({
+          token: qstashToken,
+          baseUrl: 'https://qstash-us-east-1.upstash.io',
+        }).publishJSON({
+          url: retryUrl.toString(),
+          body: { event: 'weaviate-mistral-backfill-batch', runId },
+          delay: delaySeconds,
+          retries: 3,
+        });
+        console.warn('Mistral backfill paused after provider rate limit.', {
+          runId,
+          documentId,
+          startChunk,
+          retryAt,
+          delaySeconds,
+        });
+        return NextResponse.json({
+          status: 'rate_limited',
+          runId,
+          documentId,
+          startChunk,
+          retryAt,
+          retryInSeconds: delaySeconds,
+          nextScheduled: true,
+        });
+      }
+      console.error('Mistral Weaviate backfill failed.', {
+        runId,
+        documentId,
+        startChunk,
+        error: providerError.message ?? 'mistral_backfill_error',
+      });
+      return NextResponse.json(
+        {
+          status: 'failed',
+          runId,
+          documentId,
+          reason: providerError.message ?? 'mistral_backfill_error',
+        },
+        { status: 503 },
+      );
+    }
     if (!indexed.indexed || indexed.embeddingModel !== 'mistral-embed') {
       return NextResponse.json(
         {
@@ -345,6 +424,8 @@ export async function POST(request: Request) {
           'vectorIndex.mistralBackfillStatus': complete
             ? 'completed'
             : 'in_progress',
+          'vectorIndex.mistralBackfillRetryAt': null,
+          'vectorIndex.backfillError': null,
           'vectorIndex.mistralCollection': 'FootballKnowledgeIndex',
           'vectorIndex.mistralEmbeddingModel': indexed.embeddingModel,
           'vectorIndex.mistralIndexedAt': complete ? now : null,
@@ -369,6 +450,7 @@ export async function POST(request: Request) {
       await new Client({ token: qstashToken, baseUrl: 'https://qstash-us-east-1.upstash.io' }).publishJSON({
         url: nextUrl.toString(),
         body: { event: 'weaviate-mistral-backfill-batch', runId },
+        delay: 5,
         retries: 3,
       });
     }
