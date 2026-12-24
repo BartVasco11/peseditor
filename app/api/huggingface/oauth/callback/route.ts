@@ -67,10 +67,6 @@ export async function GET(request: NextRequest) {
   }
 
   const grantedScopes = (tokenPayload.scope ?? '').split(/\s+/).filter(Boolean);
-  const hasWriteScopes =
-    grantedScopes.includes('manage-repos') ||
-    grantedScopes.includes('write-repos');
-
   const response = NextResponse.redirect(
     new URL(
       `/huggingface-integrations?oauth=connected`,
