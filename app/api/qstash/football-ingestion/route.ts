@@ -209,6 +209,9 @@ export async function POST(request: Request) {
             vectors?: Record<string, unknown>;
           };
           pineconeAbsentAfterDelete = fetched.ok && !payload.vectors?.[ids[0]];
+          if (!deleted.ok || !fetched.ok || !pineconeAbsentAfterDelete) {
+            operationError ??= 'pinecone_cleanup_verification_failed';
+          }
         } catch {
           operationError ??= 'pinecone_cleanup_request_failed';
         }
@@ -229,6 +232,9 @@ export async function POST(request: Request) {
             cache: 'no-store',
           });
           weaviateAbsentAfterDelete = checked.status === 404;
+          if (!deleted.ok || !weaviateAbsentAfterDelete) {
+            operationError ??= 'weaviate_cleanup_verification_failed';
+          }
         } catch {
           operationError ??= 'weaviate_cleanup_request_failed';
         }
