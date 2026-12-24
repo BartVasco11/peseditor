@@ -133,7 +133,14 @@ async function generate(
     Math.min(Math.floor(requestedTokens), MAX_OUTPUT_TOKENS),
   );
   const requestBody = {
-    data: [message, JSON.stringify(history.slice(-12)), maxNewTokens] as [
+    data: [
+      message,
+      JSON.stringify([
+        ...history.filter((item) => item.role === 'system').slice(0, 1),
+        ...history.filter((item) => item.role !== 'system').slice(-11),
+      ]),
+      maxNewTokens,
+    ] as [
       string,
       string,
       number,
