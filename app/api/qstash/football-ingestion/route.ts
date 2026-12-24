@@ -313,7 +313,7 @@ export async function POST(request: Request) {
     try {
       indexed = await indexFootballDocumentMistralWeaviateOnly(document, {
         startChunk,
-        maxChunks: 100,
+        maxChunks: 64,
       });
     } catch (error) {
       const providerError = error as {
