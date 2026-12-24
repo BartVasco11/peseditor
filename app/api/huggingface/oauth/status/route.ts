@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get('hf_oauth_access_token')?.value;
+  const scopes = (request.cookies.get('hf_oauth_scopes')?.value ?? '').split(/\\s+/).filter(Boolean);
   if (!token) {
     return NextResponse.json({ connected: false }, { status: 401 });
   }
@@ -20,7 +21,8 @@ export async function GET(request: NextRequest) {
     connected: true,
     username: payload.name,
     organizations: payload.orgs ?? [],
-    authorizationCode: request.nextUrl.searchParams.get('connected') === '1',
-    writeScopesRequested: request.nextUrl.searchParams.get('writeScopes') === '1',
+    scopes,
+    hasRepositoryWrite: scopes.includes('write-repos') || scopes.includes('manage-repos'),
+    hasRepositoryManagement: scopes.includes('manage-repos'),
   });
 }
