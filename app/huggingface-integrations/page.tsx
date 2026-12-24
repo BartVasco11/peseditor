@@ -23,7 +23,7 @@ const modes = [
 
 const permissionModes = [
   { id: 'oauth', title: 'Permissões via OAuth', description: 'Valida coleções, webhooks e discussões com operações temporárias; consulta permissões de Jobs e Inference Endpoints sem provisionar recursos pagos.' },
-  { id: 'token', title: 'Permissões via HF_TOKEN', description: 'Repete a validação usando exclusivamente o token configurado no ambiente Preview.' },
+  { id: 'token', title: 'Permissões via HF_TOKEN', description: 'Repete a validação usando exclusivamente o token configurado no ambiente Production.' },
   { id: 'combined', title: 'Permissões combinadas', description: 'OAuth cria e lê; HF_TOKEN atualiza e exclui. As duas credenciais precisam pertencer à mesma conta.' },
 ] as const;
 
@@ -234,7 +234,7 @@ export default function HuggingFaceIntegrationsPage() {
       </section>
 
       <p className="text-xs text-muted-foreground">
-        O teste HF_TOKEN fica indisponível até que HF_TOKEN seja configurado no ambiente Preview da branch. O teste combinado exige ambos os métodos autenticando a mesma conta Hugging Face.
+        HF_TOKEN está configurado no ambiente Production e é usado somente no servidor. O teste combinado exige ambos os métodos autenticando a mesma conta Hugging Face.
       </p>
     </main>
   );
