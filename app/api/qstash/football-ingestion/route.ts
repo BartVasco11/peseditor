@@ -20,6 +20,8 @@ type QStashSmokeMessage = {
   query?: string;
   uploadUrl?: string;
   downloadUrl?: string;
+  content?: string;
+  expectedContent?: string;
 };
 
 export async function POST(request: Request) {
@@ -609,7 +611,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'invalid_blob_upload_target' }, { status: 400 });
     }
     const content =
-      'PES CRUD Blob smoke test payload for temporary upload and delete';
+      typeof message.content === 'string'
+        ? message.content
+        : 'PES CRUD Blob smoke test payload for temporary upload and delete';
     const uploaded = await fetch(uploadUrl.toString(), {
       method: 'PUT',
       headers: {
@@ -641,7 +645,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'invalid_blob_download_target' }, { status: 400 });
     }
     const expected =
-      'PES CRUD Blob smoke test payload for temporary upload and delete';
+      typeof message.expectedContent === 'string'
+        ? message.expectedContent
+        : 'PES CRUD Blob smoke test payload for temporary upload and delete';
     const downloaded = await fetch(downloadUrl.toString(), {
       method: 'GET',
       cache: 'no-store',
