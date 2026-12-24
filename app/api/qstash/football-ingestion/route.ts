@@ -222,22 +222,19 @@ export async function POST(request: Request) {
     };
     const pendingFilter = {
       ...baseFilter,
-      'vectorIndex.reason': 'awaiting_weaviate_indexing',
+      'vectorIndex.reason': {
+        $nin: [
+          'weaviate_mistral_backfill',
+          'weaviate_backfill_validation_failed',
+        ],
+      },
     };
     const source =
       (await collection.findOne(inProgressFilter, { sort: { _id: 1 } })) ??
       (await collection.findOne(pendingFilter, { sort: { _id: 1 } }));
 
     if (!source) {
-      const remaining = await collection.countDocuments({
-        ...baseFilter,
-        'vectorIndex.reason': {
-          $in: [
-            'awaiting_weaviate_indexing',
-            'weaviate_mistral_backfill_in_progress',
-          ],
-        },
-      });
+      const remaining = await collection.countDocuments(pendingFilter);
       const failed = await collection.countDocuments({
         'vectorIndex.backfillRunId': runId,
         'vectorIndex.reason': 'weaviate_backfill_validation_failed',
@@ -352,15 +349,7 @@ export async function POST(request: Request) {
       },
     );
 
-    const remaining = await collection.countDocuments({
-      ...baseFilter,
-      'vectorIndex.reason': {
-        $in: [
-          'awaiting_weaviate_indexing',
-          'weaviate_mistral_backfill_in_progress',
-        ],
-      },
-    });
+    const remaining = await collection.countDocuments(pendingFilter);
     const nextUrl = new URL('/api/qstash/football-ingestion', request.url);
     const bypassSecret =
       process.env.PES_VERCEL_BYPASS_SECRET ??
