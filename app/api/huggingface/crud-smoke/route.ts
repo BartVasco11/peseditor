@@ -39,7 +39,12 @@ async function runCrud(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'model', name: repoName, private: true }),
+      body: JSON.stringify({
+        type: 'model',
+        name: repoName,
+        organization: namespace,
+        private: true,
+      }),
     },
   );
   if (!createResponse.ok) {
@@ -48,8 +53,8 @@ async function runCrud(
   }
 
   const uploadUrl = `https://huggingface.co/api/models/${repoId}/upload/main/README.md`;
-  const v1 = `# PESEditor CRUD smoke\n\nmode=${label}\nrevision=1\n`;
-  const v2 = `# PESEditor CRUD smoke\n\nmode=${label}\nrevision=2\n`;
+  const v1 = `# PESEditor CRUD smoke\\n\\nmode=${label}\\nrevision=1\\n`;
+  const v2 = `# PESEditor CRUD smoke\\n\\nmode=${label}\\nrevision=2\\n`;
   const upload = async (token: string, content: string) =>
     hubRequest(token, uploadUrl, {
       method: 'PUT',
@@ -65,47 +70,73 @@ async function runCrud(
     return response.text();
   };
 
-  let repoDeleted = false;
+  let createFilePassed = false;
+  let readFilePassed = false;
+  let updateFilePassed = false;
+  let readUpdatedFilePassed = false;
+  const createFile = await upload(writeToken, v1);
+  if (!createFile.ok) {
+    const detail = (await createFile.text()).slice(0, 400);
+    await deleteSmokeRepo(deleteToken, repoName, namespace, repoId);
+    throw new Error(`file_create_http_${createFile.status}:${detail}`);
+  }
+  createFilePassed = true;
+
   try {
-    const createFile = await upload(writeToken, v1);
-    if (!createFile.ok) {
-      throw new Error(`file_create_http_${createFile.status}:${(await createFile.text()).slice(0, 400)}`);
-    }
     const readV1 = await read(readToken);
     if (!readV1.includes('revision=1')) throw new Error('read_after_create_mismatch');
+    readFilePassed = true;
 
     const updateFile = await upload(writeToken, v2);
     if (!updateFile.ok) {
       throw new Error(`file_update_http_${updateFile.status}:${(await updateFile.text()).slice(0, 400)}`);
     }
+    updateFilePassed = true;
+
     const readV2 = await read(readToken);
     if (!readV2.includes('revision=2')) throw new Error('read_after_update_mismatch');
+    readUpdatedFilePassed = true;
+  } catch (error) {
+    await deleteSmokeRepo(deleteToken, repoName, namespace, repoId);
+    throw error;
+  }
 
-    return {
-      status: 'passed',
-      repoId,
-      createRepo: true,
-      createFile: true,
-      readFile: true,
-      updateFile: true,
-      readUpdatedFile: true,
-      deleteRepo: 'pending',
-    };
-  } finally {
-    const deletion = await hubRequest(
-      deleteToken,
-      'https://huggingface.co/api/repos/delete',
-      {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'model', name: repoName }),
-      },
+  await deleteSmokeRepo(deleteToken, repoName, namespace, repoId);
+  return {
+    status: 'passed',
+    repoId,
+    createRepo: true,
+    createFile: createFilePassed,
+    readFile: readFilePassed,
+    updateFile: updateFilePassed,
+    readUpdatedFile: readUpdatedFilePassed,
+    deleteRepo: true,
+  };
+}
+
+async function deleteSmokeRepo(
+  token: string,
+  repoName: string,
+  namespace: string,
+  repoId: string,
+) {
+  const deletion = await hubRequest(
+    token,
+    'https://huggingface.co/api/repos/delete',
+    {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'model',
+        name: repoName,
+        organization: namespace,
+      }),
+    },
+  );
+  if (!deletion.ok) {
+    throw new Error(
+      `repo_delete_http_${deletion.status}:${(await deletion.text()).slice(0, 400)};repoId=${repoId}`,
     );
-    if (!deletion.ok) {
-      throw new Error(`repo_delete_http_${deletion.status}:${(await deletion.text()).slice(0, 400)};repoId=${repoId}`);
-    }
-    repoDeleted = true;
-    if (!repoDeleted) throw new Error('repo_cleanup_not_confirmed');
   }
 }
 
