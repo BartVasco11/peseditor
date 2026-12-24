@@ -87,11 +87,13 @@ export async function POST(request: Request) {
       message,
       selectedChatModel,
       selectedVisibilityType,
+      conversationMessages,
     }: {
       id: string;
       message: ChatMessage;
       selectedChatModel: ChatModel['id'];
       selectedVisibilityType: VisibilityType;
+      conversationMessages?: ChatMessage[];
     } = requestBody;
 
     const session = await auth();
@@ -101,37 +103,52 @@ export async function POST(request: Request) {
     }
 
     const userType: UserType = session.user.type;
+    const isZeroGpuModel = selectedChatModel === 'chat-model-zerogpu';
+    const ephemeralMessages = conversationMessages?.length
+      ? conversationMessages
+      : [message];
 
-    const messageCount = await getMessageCountByUserId({
-      id: session.user.id,
-      differenceInHours: 24,
-    });
-
-    if (messageCount > entitlementsByUserType[userType].maxMessagesPerDay) {
-      return new ChatSDKError('rate_limit:chat').toResponse();
+    if (
+      isZeroGpuModel &&
+      ephemeralMessages.at(-1)?.id !== message.id
+    ) {
+      return new ChatSDKError('bad_request:api').toResponse();
     }
 
-    const chat = await getChatById({ id });
-
-    if (!chat) {
-      const title = await generateTitleFromUserMessage({
-        message,
+    if (!isZeroGpuModel) {
+      const messageCount = await getMessageCountByUserId({
+        id: session.user.id,
+        differenceInHours: 24,
       });
 
-      await saveChat({
-        id,
-        userId: session.user.id,
-        title,
-        visibility: selectedVisibilityType,
-      });
-    } else {
-      if (chat.userId !== session.user.id) {
+      if (messageCount > entitlementsByUserType[userType].maxMessagesPerDay) {
+        return new ChatSDKError('rate_limit:chat').toResponse();
+      }
+
+      const chat = await getChatById({ id });
+
+      if (!chat) {
+        const title = await generateTitleFromUserMessage({
+          message,
+        });
+
+        await saveChat({
+          id,
+          userId: session.user.id,
+          title,
+          visibility: selectedVisibilityType,
+        });
+      } else if (chat.userId !== session.user.id) {
         return new ChatSDKError('forbidden:chat').toResponse();
       }
     }
 
-    const messagesFromDb = await getMessagesByChatId({ id });
-    const uiMessages = [...convertToUIMessages(messagesFromDb), message];
+    const messagesFromDb = isZeroGpuModel
+      ? []
+      : await getMessagesByChatId({ id });
+    const uiMessages = isZeroGpuModel
+      ? ephemeralMessages
+      : [...convertToUIMessages(messagesFromDb), message];
 
     const { longitude, latitude, city, country } = geolocation(request);
 
@@ -163,21 +180,25 @@ export async function POST(request: Request) {
           .join('\n\n')}`
       : '';
 
-    await saveMessages({
-      messages: [
-        {
-          chatId: id,
-          id: message.id,
-          role: 'user',
-          parts: message.parts,
-          attachments: [],
-          createdAt: new Date(),
-        },
-      ],
-    });
+    if (!isZeroGpuModel) {
+      await saveMessages({
+        messages: [
+          {
+            chatId: id,
+            id: message.id,
+            role: 'user',
+            parts: message.parts,
+            attachments: [],
+            createdAt: new Date(),
+          },
+        ],
+      });
+    }
 
     const streamId = generateUUID();
-    await createStreamId({ streamId, chatId: id });
+    if (!isZeroGpuModel) {
+      await createStreamId({ streamId, chatId: id });
+    }
 
     const baseSystemPrompt = systemPrompt({ selectedChatModel, requestHints });
     const allModelMessages = convertToModelMessages(uiMessages);
@@ -225,9 +246,11 @@ export async function POST(request: Request) {
           messages: modelMessages,
           stopWhen: stepCountIs(5),
           toolChoice:
-            selectedChatModel === 'chat-model-reasoning' ? 'none' : 'auto',
+            selectedChatModel === 'chat-model-reasoning' || isZeroGpuModel
+              ? 'none'
+              : 'auto',
           activeTools:
-            selectedChatModel === 'chat-model-reasoning'
+            selectedChatModel === 'chat-model-reasoning' || isZeroGpuModel
               ? []
               : [
                   'getWeather',
@@ -296,23 +319,28 @@ export async function POST(request: Request) {
       },
       generateId: generateUUID,
       onFinish: async ({ messages }) => {
-        await saveMessages({
-          messages: messages.map((message) => ({
-            id: message.id,
-            role: message.role,
-            parts: message.parts,
-            createdAt: new Date(),
-            attachments: [],
-            chatId: id,
-          })),
-        });
+        if (!isZeroGpuModel) {
+          await saveMessages({
+            messages: messages.map((message) => ({
+              id: message.id,
+              role: message.role,
+              parts: message.parts,
+              createdAt: new Date(),
+              attachments: [],
+              chatId: id,
+            })),
+          });
+        }
       },
       onError: () => {
         return 'Oops, an error occurred!';
       },
     });
 
-    const streamContext = getStreamContext();
+    // ZeroGPU conversations keep their history in the browser request because
+    // the free-tier database may be quota-locked. They are intentionally not
+    // persisted and do not create resumable-stream rows.
+    const streamContext = isZeroGpuModel ? null : getStreamContext();
 
     if (streamContext) {
       return new Response(
