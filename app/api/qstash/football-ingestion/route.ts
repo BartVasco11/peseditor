@@ -110,11 +110,7 @@ export async function POST(request: Request) {
       objects.push(...pageObjects);
       pagesFetched += 1;
       const lastId = pageObjects[pageObjects.length - 1]?.id;
-      if (
-        !lastId ||
-        pageObjects.length < 1000 ||
-        (totalResults > 0 && objects.length >= totalResults)
-      ) {
+      if (!lastId || lastId === after || pageObjects.length < 1000) {
         break;
       }
       after = lastId;
@@ -182,7 +178,7 @@ export async function POST(request: Request) {
     }
     const summary = {
       status: 'completed',
-      weaviateTotalObjects: totalResults || objects.length,
+      weaviateTotalObjects: objects.length,
       objectsFetched: objects.length,
       uniqueWeaviateDocuments: new Set(
         objects
@@ -198,7 +194,7 @@ export async function POST(request: Request) {
       missingByReason,
       missingSample,
       pagesFetched,
-      truncated: totalResults > objects.length,
+      truncated: pagesFetched === 20 && objects.length === 20000,
     };
     console.log('Weaviate collection coverage audit', summary);
     return NextResponse.json(summary);
