@@ -678,6 +678,15 @@ export async function POST(request: Request) {
         operationError ??= 'weaviate_batch_mistral_cleanup_request_failed';
       }
     }
+    if (operationError) {
+      console.error('Weaviate Mistral batch smoke failed.', {
+        requestId,
+        error: operationError,
+        batch: batchResult,
+        deleteStatus,
+        absentAfterDelete,
+      });
+    }
     return NextResponse.json(
       {
         status: operationError ? 'failed' : 'passed',
