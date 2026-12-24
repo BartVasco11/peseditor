@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     connected: true,
     username: payload.name,
+    hfTokenConfigured: Boolean(process.env.HF_TOKEN ?? process.env.HUGGING_FACE_TOKEN),
     organizations: payload.orgs ?? [],
     scopes,
     hasRepositoryWrite: scopes.includes('write-repos') || scopes.includes('manage-repos'),
