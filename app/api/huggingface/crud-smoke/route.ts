@@ -42,7 +42,6 @@ async function runCrud(
       body: JSON.stringify({
         type: 'model',
         name: repoName,
-        organization: namespace,
         private: true,
       }),
     },
@@ -129,7 +128,6 @@ async function deleteSmokeRepo(
       body: JSON.stringify({
         type: 'model',
         name: repoName,
-        organization: namespace,
       }),
     },
   );
