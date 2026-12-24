@@ -209,7 +209,7 @@ export async function GET(request: Request) {
     createdAt: new Date().toISOString(),
   });
   const sha256 = createHash('sha256').update(content).digest('hex');
-  const objectKey = `smoke-tests/pes-crud/${sha256}.json`;
+  const objectKey = `pes-cerebro/healthchecks/smoke-tests/pes-crud/${sha256}.json`;
   const contentLength = new TextEncoder().encode(content).length;
 
   let uploaded = false;
