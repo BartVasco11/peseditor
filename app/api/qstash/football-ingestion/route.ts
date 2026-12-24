@@ -15,6 +15,8 @@ type QStashSmokeMessage = {
   event?: string;
   requestId?: string;
   query?: string;
+  uploadUrl?: string;
+  downloadUrl?: string;
 };
 
 export async function POST(request: Request) {
@@ -270,6 +272,66 @@ export async function POST(request: Request) {
       { status: operationError ? 503 : 200 },
     );
   }
+  if (message.event === 'upstash-blob-upload-smoke') {
+    const uploadUrl = new URL(message.uploadUrl ?? 'https://invalid.invalid');
+    const allowedPath =
+      '/7004f427-88cd-41e3-8bc1-102c8a3fe723/smoke-tests/pes-crud/upstash-blob-smoke-20261224.txt';
+    if (
+      !uploadUrl.hostname.endsWith('.r2.cloudflarestorage.com') ||
+      uploadUrl.pathname !== allowedPath
+    ) {
+      return NextResponse.json({ error: 'invalid_blob_upload_target' }, { status: 400 });
+    }
+    const content =
+      'PES CRUD Blob smoke test payload for temporary upload and delete';
+    const uploaded = await fetch(uploadUrl.toString(), {
+      method: 'PUT',
+      headers: {
+        'content-type': 'text/plain',
+        'cache-control': 'private, max-age=3600',
+        'content-length': String(Buffer.byteLength(content)),
+      },
+      body: content,
+      cache: 'no-store',
+    });
+    return NextResponse.json(
+      {
+        status: uploaded.ok ? 'upstash_blob_uploaded' : 'upstash_blob_upload_failed',
+        httpStatus: uploaded.status,
+        path: 'smoke-tests/pes-crud/upstash-blob-smoke-20261224.txt',
+      },
+      { status: uploaded.ok ? 200 : 503 },
+    );
+  }
+
+  if (message.event === 'upstash-blob-read-smoke') {
+    const downloadUrl = new URL(message.downloadUrl ?? 'https://invalid.invalid');
+    const allowedPath =
+      '/7004f427-88cd-41e3-8bc1-102c8a3fe723/smoke-tests/pes-crud/upstash-blob-smoke-20261224.txt';
+    if (
+      !downloadUrl.hostname.endsWith('.r2.cloudflarestorage.com') ||
+      downloadUrl.pathname !== allowedPath
+    ) {
+      return NextResponse.json({ error: 'invalid_blob_download_target' }, { status: 400 });
+    }
+    const expected =
+      'PES CRUD Blob smoke test payload for temporary upload and delete';
+    const downloaded = await fetch(downloadUrl.toString(), {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    const actual = await downloaded.text();
+    const matches = downloaded.ok && actual === expected;
+    return NextResponse.json(
+      {
+        status: matches ? 'upstash_blob_read_verified' : 'upstash_blob_read_failed',
+        httpStatus: downloaded.status,
+        contentMatches: matches,
+      },
+      { status: matches ? 200 : 503 },
+    );
+  }
+
   if (message.event === 'weaviate-mistral-crud-smoke') {
     const requestId = (message.requestId ?? 'pes-weaviate-mistral-smoke')
       .replace(/[^a-zA-Z0-9_-]/g, '')
