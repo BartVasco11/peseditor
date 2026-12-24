@@ -35,6 +35,9 @@ export type FootballVectorIndexResult = {
   crossIndexed?: string[];
   transferStatus?: 'complete' | 'pending';
   embeddingModel?: string;
+  totalChunks?: number;
+  nextChunk?: number;
+  complete?: boolean;
 };
 
 export type FootballVectorMatch = {
@@ -506,6 +509,7 @@ async function indexWeaviateSourceDocument(
 
 export async function indexFootballDocumentMistralWeaviateOnly(
   document: NormalizedFootballDocument,
+  options: { startChunk?: number; maxChunks?: number } = {},
 ): Promise<FootballVectorIndexResult> {
   const config = getConfig();
   if (!config.mistralKey || !config.weaviateUrl || !config.weaviateKey) {
@@ -514,14 +518,40 @@ export async function indexFootballDocumentMistralWeaviateOnly(
     );
   }
 
-  const chunks = chunkFootballText(document.content);
-  if (chunks.length === 0) {
+  const allChunks = chunkFootballText(document.content);
+  if (allChunks.length === 0) {
     return {
       indexed: false,
       reason: 'empty_after_chunking',
       chunks: 0,
+      totalChunks: 0,
+      nextChunk: 0,
+      complete: false,
       provider: 'none',
       transferStatus: 'pending',
+    };
+  }
+
+  const startChunk = Math.min(
+    allChunks.length,
+    Math.max(0, Math.floor(options.startChunk ?? 0)),
+  );
+  const endChunk =
+    options.maxChunks && options.maxChunks > 0
+      ? Math.min(allChunks.length, startChunk + Math.floor(options.maxChunks))
+      : allChunks.length;
+  const chunks = allChunks.slice(startChunk, endChunk);
+  if (chunks.length === 0) {
+    return {
+      indexed: true,
+      reason: 'weaviate_mistral_indexed',
+      chunks: 0,
+      totalChunks: allChunks.length,
+      nextChunk: startChunk,
+      complete: startChunk >= allChunks.length,
+      provider: 'weaviate',
+      embeddingModel: MISTRAL_EMBEDDING_MODEL,
+      transferStatus: startChunk >= allChunks.length ? 'complete' : 'pending',
     };
   }
 
@@ -535,22 +565,30 @@ export async function indexFootballDocumentMistralWeaviateOnly(
       );
     }
 
-    const records = chunks.map((content, chunkIndex) => ({
-      id: stableUuid(`${document.documentId}:${chunkIndex}`),
-      content,
-      chunkIndex,
-      vector: vectors[chunkIndex],
-      embeddingModel: MISTRAL_EMBEDDING_MODEL,
-    }));
+    const records = chunks.map((content, localIndex) => {
+      const chunkIndex = startChunk + localIndex;
+      return {
+        id: stableUuid(`${document.documentId}:${chunkIndex}`),
+        content,
+        chunkIndex,
+        vector: vectors[localIndex],
+        embeddingModel: MISTRAL_EMBEDDING_MODEL,
+      };
+    });
     await indexWeaviateChunks(document, records, config);
 
+    const nextChunk = startChunk + chunks.length;
+    const complete = nextChunk >= allChunks.length;
     return {
       indexed: true,
       reason: 'weaviate_mistral_indexed',
       chunks: chunks.length,
+      totalChunks: allChunks.length,
+      nextChunk,
+      complete,
       provider: 'weaviate',
       embeddingModel: MISTRAL_EMBEDDING_MODEL,
-      transferStatus: 'complete',
+      transferStatus: complete ? 'complete' : 'pending',
     };
   } catch (error) {
     recordProviderFailure('mistral', error);
