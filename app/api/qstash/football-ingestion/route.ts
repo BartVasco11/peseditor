@@ -391,10 +391,31 @@ export async function POST(request: Request) {
     let operationError: string | null = null;
     let deleteStatus: number | null = null;
     let absentAfterDelete = false;
+    let storedEmbeddingModel: string | null = null;
     try {
       indexed = await indexFootballDocumentVectors(document);
       if (!indexed.indexed || indexed.provider !== 'weaviate') {
         throw new Error('weaviate_mistral_ingestion_not_confirmed:' + indexed.reason);
+      }
+      const objectUrl = weaviateUrl + '/v1/objects/FootballKnowledgeIndex/' + id;
+      const stored = await fetch(objectUrl, {
+        headers: { Authorization: 'Bearer ' + weaviateKey },
+        cache: 'no-store',
+      });
+      if (!stored.ok) {
+        throw new Error('weaviate_mistral_object_read_failed:' + stored.status);
+      }
+      const storedPayload = (await stored.json()) as {
+        properties?: { embeddingModel?: unknown };
+      };
+      storedEmbeddingModel =
+        typeof storedPayload.properties?.embeddingModel === 'string'
+          ? storedPayload.properties.embeddingModel
+          : null;
+      if (storedEmbeddingModel !== 'mistral-embed') {
+        throw new Error(
+          'weaviate_embedding_model_mismatch:' + (storedEmbeddingModel ?? 'missing'),
+        );
       }
       queryResults = await searchFootballVectors(content, 5);
       if (
@@ -444,6 +465,7 @@ export async function POST(request: Request) {
               provider: indexed.provider,
               reason: indexed.reason,
               chunks: indexed.chunks,
+              storedEmbeddingModel,
             }
           : null,
         query: {
