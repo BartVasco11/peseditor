@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     }> = [];
     let after: string | undefined;
     let pagesFetched = 0;
-    for (let page = 0; page < 20; page += 1) {
+    for (let page = 0; page < 100; page += 1) {
       const pageUrl = new URL(weaviateUrl + '/v1/objects');
       pageUrl.searchParams.set('class', 'FootballKnowledgeIndex');
       pageUrl.searchParams.set('limit', '1000');
@@ -194,7 +194,7 @@ export async function POST(request: Request) {
       missingByReason,
       missingSample,
       pagesFetched,
-      truncated: pagesFetched === 20 && objects.length === 20000,
+      truncated: pagesFetched === 100 && objects.length === 100000,
     };
     await db.collection('weaviate_index_audits').insertOne({
       auditRunId: message.requestId ?? 'weaviate-collection-audit',
