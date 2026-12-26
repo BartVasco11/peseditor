@@ -18,6 +18,8 @@ type ZeroGpuQuota = {
   overquotaUsed?: number | null;
   httpStatus?: number;
   fields?: string[];
+  runsCount?: number;
+  runsType?: string;
 };
 
 async function getZeroGpuQuota(token: string): Promise<ZeroGpuQuota> {
@@ -55,6 +57,8 @@ async function getZeroGpuQuota(token: string): Promise<ZeroGpuQuota> {
       resetsAt: (quota.resets_at ?? quota.resetsAt ?? null) as string | null,
       overquotaUsed: (quota.overquota_used ?? quota.overquotaUsed ?? null) as number | null,
       fields: Object.keys(quota),
+      runsCount: Array.isArray(quota.runs) ? quota.runs.length : typeof quota.runs === 'number' ? quota.runs : undefined,
+      runsType: Array.isArray(quota.runs) ? 'array' : typeof quota.runs,
     };
   } catch {
     return { available: false };
