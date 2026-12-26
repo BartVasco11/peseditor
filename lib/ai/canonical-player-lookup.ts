@@ -203,7 +203,7 @@ const STOPWORDS = new Set([
 ]);
 
 const PLAYER_INTENT =
-  /\b(jogador(?:a)?|player|futebolista|atleta|ficha|recriar|recriacao|base canonica|registro)\b/i;
+  /\b(jogador(?:a)?|player|futebolista|atleta|ficha|recrie|recria|recriem|recriar|recriacao|recriado|recriada|crie|criar|monte|montar|refaca|refazer|reconstrua|reconstruir|tabela_?1?|base canonica|registro)\b/i;
 
 const CANONICAL_PLAYER_ALIASES: Array<{ id: string; aliases: string[] }> = [
   {
