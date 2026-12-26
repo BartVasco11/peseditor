@@ -293,7 +293,7 @@ export async function POST(request: Request) {
 
     const stream = createUIMessageStream({
       execute: ({ writer: dataStream }) => {
-        if (isZeroGpuModel && canonicalTeamLookup.status === 'matched') {
+        if (canonicalTeamLookup.status === 'matched') {
           const messageId = generateUUID();
           const answer = formatCanonicalTeamLineupAnswer(canonicalTeamLookup);
           dataStream.write({ type: 'text-start', id: messageId });
