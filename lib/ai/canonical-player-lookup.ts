@@ -611,6 +611,35 @@ export async function searchCanonicalTeamLineup(
   }
 }
 
+export function formatCanonicalTeamLineupAnswer(
+  result: CanonicalTeamLineupLookupResult,
+): string {
+  if (result.status !== 'matched') {
+    return 'Não foi possível recuperar uma escalação canônica válida para BRAZIL.';
+  }
+  const starters = result.matches.filter((row) => row.squad_role === 'starter');
+  const reserves = result.matches.filter((row) => row.squad_role === 'reserve');
+  const formatRow = (row: CanonicalTeamLineupRecord, index: number) => {
+    const jersey = row.name_on_shirt && row.name_on_shirt !== row.player_name
+      ? ` | camisa: ${row.name_on_shirt}`
+      : '';
+    return `${index + 1}. #${row.shirt_number} ${row.player_name} — ${row.reg_pos}; outras posições: ${row.positions}; ID: ${row.player_id}${jersey}`;
+  };
+  return [
+    '**BRAZIL — Seleção brasileira principal**',
+    'Fonte: database canônica, tabela public.dt04_team_lineups (elenco nacional dt04 slot32).',
+    `Total: ${result.matches.length} jogadores — ${starters.length} titulares e ${reserves.length} reservas.`,
+    '',
+    '**Titulares**',
+    ...starters.map(formatRow),
+    '',
+    '**Reservas**',
+    ...reserves.map(formatRow),
+    '',
+    '**Nota:** a tabela registra ordem do elenco e posições, mas não fornece uma formação tática validada. Por isso, não atribuo um esquema como 4-3-3 ou 4-4-2.',
+  ].join('\\n');
+}
+
 export function formatCanonicalTeamLineupContext(
   result: CanonicalTeamLineupLookupResult,
 ): string {
