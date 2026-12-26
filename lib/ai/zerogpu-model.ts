@@ -155,7 +155,11 @@ function parseGradioResult(sse: string): string {
 
     if (!data) continue;
     if (event === 'error') {
-      throw new Error(`Hugging Face Gradio retornou erro: ${data.slice(0, 500)}`);
+      const detail =
+        data === 'null'
+          ? 'sem detalhes; a cota diária de GPU ou o limite diário de chamadas pode ter sido atingido.'
+          : data.slice(0, 500);
+      throw new Error(`Hugging Face Gradio falhou: ${detail}`);
     }
     if (event !== 'complete') continue;
 
@@ -170,6 +174,37 @@ function parseGradioResult(sse: string): string {
   throw new Error('A resposta do Gradio terminou sem evento complete.');
 }
 
+async function assertZeroGpuQuota(token: string): Promise<void> {
+  try {
+    const response = await fetch(
+      'https://huggingface.co/api/spaces/zero-gpu/quota',
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    // Fine-grained tokens without billing-read permission cannot inspect quota.
+    if (!response.ok) return;
+    const quota = (await response.json()) as {
+      remaining?: number;
+      resets_at?: string | null;
+    };
+    if (typeof quota.remaining === 'number' && quota.remaining <= 0) {
+      const reset = quota.resets_at ? ` A cota será renovada em ${quota.resets_at}.` : '';
+      throw new Error(`A cota diária gratuita do Hugging Face ZeroGPU foi esgotada.${reset}`);
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith('A cota diária gratuita do Hugging Face ZeroGPU')
+    ) {
+      throw error;
+    }
+    // A quota lookup is advisory; a temporary API failure must not block inference.
+  }
+}
+
 async function generate(
   options: LanguageModelV2CallOptions,
 ): Promise<GenerationResult> {
@@ -178,6 +213,7 @@ async function generate(
     throw new Error('HF_TOKEN não está configurado no servidor de produção.');
   }
 
+  await assertZeroGpuQuota(token);
   const { message, history } = prepareConversation(options);
   const requestedTokens = options.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
   const maxNewTokens = Math.max(
