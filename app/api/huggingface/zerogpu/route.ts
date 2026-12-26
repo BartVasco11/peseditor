@@ -31,6 +31,7 @@ async function getZeroGpuQuota(token: string): Promise<ZeroGpuQuota> {
     const quota = await response.json() as Record<string, unknown>;
     const rawRemaining =
       quota.remaining ??
+      quota.current ??
       quota.remaining_seconds ??
       quota.remainingSeconds ??
       quota.quota_remaining;
