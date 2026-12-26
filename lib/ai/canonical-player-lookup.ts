@@ -637,7 +637,7 @@ export function formatCanonicalTeamLineupAnswer(
     ...reserves.map(formatRow),
     '',
     '**Nota:** a tabela registra ordem do elenco e posições, mas não fornece uma formação tática validada. Por isso, não atribuo um esquema como 4-3-3 ou 4-4-2.',
-  ].join('\\n');
+  ].join('\n');
 }
 
 export function formatCanonicalTeamLineupContext(
