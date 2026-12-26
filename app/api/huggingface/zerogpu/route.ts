@@ -140,7 +140,13 @@ function parseCompletedOutput(sse: string): string {
     const event = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
     const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
     if (!data) continue;
-    if (event === 'error') throw new Error(`gradio_generation_error:${data.slice(0, 500)}`);
+    if (event === 'error') {
+      const detail =
+        data === 'null'
+          ? 'sem detalhes; verifique a cota GPU diária e o limite diário de chamadas ZeroGPU.'
+          : data.slice(0, 500);
+      throw new Error(`gradio_generation_error:${detail}`);
+    }
     if (event === 'complete') {
       const parsed = JSON.parse(data) as unknown;
       if (Array.isArray(parsed) && typeof parsed[0] === 'string') return parsed[0];
