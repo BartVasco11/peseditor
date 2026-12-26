@@ -83,10 +83,38 @@ const STOPWORDS = new Set([
   'futebolista',
   'atleta',
   'ficha',
+  'recrie',
+  'recria',
+  'recriem',
   'recriar',
   'recriacao',
   'recriado',
   'recriada',
+  'crie',
+  'criar',
+  'monte',
+  'montar',
+  'refaca',
+  'refazer',
+  'reconstrua',
+  'reconstruir',
+  'consulte',
+  'devolva',
+  'reproduza',
+  'exatamente',
+  'somente',
+  'dados',
+  'tabela',
+  'cards',
+  'public',
+  'auge',
+  'linhas',
+  'ordem',
+  'complementares',
+  'preambulo',
+  'explicacoes',
+  'justificativas',
+  'canonicos',
   'atributo',
   'atributos',
   'explique',
@@ -278,8 +306,15 @@ export async function searchCanonicalPlayers(
     return { status: 'not_a_player_query', matches: [] };
   const baseUrl = process.env.SUPABASE_URL;
   const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
-  if (!baseUrl || !publishableKey)
+  console.info('Canonical player lookup started.', {
+    candidates,
+    hasSupabaseUrl: Boolean(baseUrl),
+    hasPublishableKey: Boolean(publishableKey),
+  });
+  if (!baseUrl || !publishableKey) {
+    console.warn('Canonical player lookup unavailable: Supabase environment is incomplete.');
     return { status: 'unavailable', matches: [] };
+  }
 
   const found = new Map<string, CanonicalPlayerRecord>();
   let successfulQueries = 0;
@@ -316,6 +351,11 @@ export async function searchCanonicalPlayers(
       }
       successfulQueries += 1;
       const rows = (await response.json()) as CanonicalPlayerRecord[];
+      console.info('Canonical player lookup query completed.', {
+        candidate: search.value,
+        status: response.status,
+        rowCount: rows.length,
+      });
       for (const row of rows)
         found.set(String(row.id ?? row.Name ?? JSON.stringify(row)), row);
     } catch (error) {
@@ -357,7 +397,9 @@ export async function searchCanonicalPlayers(
       ? exactNameMatches.slice(0, 2)
       : rankedMatches.filter(({ score }) => score === 75).slice(0, 1);
   const matches = selectedMatches.map(({ record }) => record);
-  return { status: matches.length ? 'matched' : 'not_found', matches };
+  const status = matches.length ? 'matched' : 'not_found';
+  console.info('Canonical player lookup completed.', { status, matchCount: matches.length });
+  return { status, matches };
 }
 
 const CANONICAL_CARD_FIELD = /^(?:P\d{2}|H\d{2}|S\d{2}) /;
