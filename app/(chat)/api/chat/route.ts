@@ -266,7 +266,7 @@ export async function POST(request: Request) {
       execute: ({ writer: dataStream }) => {
         const result = streamText({
           model: myProvider.languageModel(selectedChatModel),
-          maxOutputTokens: isSourceTransparencyQuestion ? 160 : undefined,
+          maxOutputTokens: isZeroGpuModel ? 512 : undefined,
           system: systemMessage,
           messages: modelMessages,
           stopWhen: stepCountIs(5),
