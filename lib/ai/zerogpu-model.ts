@@ -194,7 +194,8 @@ async function assertZeroGpuQuota(token: string): Promise<void> {
     };
     const remaining = quota.remaining ?? quota.current;
     if (typeof remaining === 'number' && remaining <= 0) {
-      const reset = (quota.resets_at ?? quota.resetsAt) ? ` A cota será renovada em ${quota.resets_at}.` : '';
+      const resetAt = quota.resets_at ?? quota.resetsAt;
+      const reset = resetAt ? ` A cota será renovada em ${resetAt}.` : '';
       throw new Error(`A cota diária gratuita do Hugging Face ZeroGPU foi esgotada.${reset}`);
     }
   } catch (error) {
