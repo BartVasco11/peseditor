@@ -45,7 +45,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 MODEL_ID = "${MODEL_ID}"
 MAX_INPUT_TOKENS = 4096
-MAX_OUTPUT_TOKENS = 256
+MAX_OUTPUT_TOKENS = 512
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
 model = AutoModelForCausalLM.from_pretrained(
@@ -111,7 +111,7 @@ with gr.Blocks(title="PESEditor ZeroGPU Inference") as demo:
     gr.Markdown("# PESEditor ZeroGPU Inference")
     message = gr.Textbox(label="Message")
     history_json = gr.Textbox(label="History JSON", value="[]")
-    max_new_tokens = gr.Slider(label="Maximum output tokens", minimum=32, maximum=256, step=1, value=96)
+    max_new_tokens = gr.Slider(label="Maximum output tokens", minimum=32, maximum=512, step=1, value=96)
     output = gr.Textbox(label="Generated response")
     run = gr.Button("Generate")
     run.click(
