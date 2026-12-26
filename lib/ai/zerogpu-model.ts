@@ -8,8 +8,8 @@ const MODEL_ID = 'Qwen/Qwen3-4B-Instruct-2507';
 const SPACE_HOST =
   process.env.HF_ZERO_GPU_SPACE_HOST ??
   'bartvasco-peseditor-zerogpu-inference.hf.space';
-const MAX_OUTPUT_TOKENS = 768;
-const DEFAULT_OUTPUT_TOKENS = 512;
+const MAX_OUTPUT_TOKENS = 256;
+const DEFAULT_OUTPUT_TOKENS = 256;
 
 type ConversationEntry = {
   role: 'system' | 'user' | 'assistant';
