@@ -41,14 +41,14 @@ const PES_ATTRIBUTE_LABELS = [
 ] as const;
 
 function normalizePesTableNumbering(text: string, userMessage: string): string {
-  if (!/\\b(recrie|recriar|recriação|tabela_1)\\b/i.test(userMessage)) {
+  if (!/\b(recrie|recriar|recriação|tabela_1)\b/i.test(userMessage)) {
     return text;
   }
 
   let matchedAttributes = 0;
-  const normalized = text.split('\\n').map((line) => {
+  const normalized = text.split('\n').map((line) => {
     const trimmed = line.trimStart();
-    const withoutNumber = trimmed.replace(/^\\d+\\.\\s*/, '');
+    const withoutNumber = trimmed.replace(/^\d+\.\s*/, '');
     const index = PES_ATTRIBUTE_LABELS.findIndex((label) =>
       withoutNumber.toLocaleLowerCase('pt-BR').startsWith(
         `${label.toLocaleLowerCase('pt-BR')}:`,
@@ -60,7 +60,7 @@ function normalizePesTableNumbering(text: string, userMessage: string): string {
     return `${index + 1}. ${withoutNumber}`;
   });
 
-  return matchedAttributes >= 20 ? normalized.join('\\n') : text;
+  return matchedAttributes >= 20 ? normalized.join('\n') : text;
 }
 
 type ConversationEntry = {
