@@ -228,10 +228,55 @@ const STOPWORDS = new Set([
   'registro',
   'numero',
   'número',
+  'entao',
+  'quando',
+  'pedir',
+  'nome',
+  'responder',
+  'diferencie',
+  'explique',
+  'isso',
+  'rag',
+  'supabase',
+  'qwen',
+  'peseditor',
+  'quais',
+  'fontes',
+  'bases',
+  'public',
+  'dados',
+  'tabela',
+  'cards',
+  'auge',
+  'linhas',
+  'ordem',
+  'complementares',
+  'preambulo',
+  'explicacoes',
+  'justificativas',
+  'canonicos',
+  'recrie',
+  'recria',
+  'recriem',
+  'crie',
+  'criar',
+  'monte',
+  'montar',
+  'refaca',
+  'refazer',
+  'reconstrua',
+  'reconstruir',
+  'consulte',
+  'devolva',
+  'reproduza',
+  'exatamente',
+  'somente',
+  'brevemente',
+  'pelo',
 ]);
 
 const PLAYER_INTENT =
-  /\b(jogador(?:a)?|player|futebolista|atleta|ficha|recrie|recria|recriem|recriar|recriacao|recriado|recriada|crie|criar|monte|montar|refaca|refazer|reconstrua|reconstruir|tabela_?1?|base canonica|registro)\b/i;
+  /\b(jogador(?:a)?|player|futebolista|atleta|ficha|cards?|special skills|playing styles|habilidades|posicoes|atributos|recrie|recria|recriem|recriar|recriacao|recriado|recriada|crie|criar|monte|montar|refaca|refazer|reconstrua|reconstruir|tabela_?1?|base canonica|registro)\b/i;
 
 const CANONICAL_PLAYER_ALIASES: Array<{ id: string; aliases: string[] }> = [
   {
@@ -263,15 +308,24 @@ export function extractCanonicalPlayerCandidates(input: string): string[] {
   const tokens = input.normalize('NFKC').match(/[\p{L}\p{M}]{3,}/gu) ?? [];
   const usable = tokens.filter((token) => !STOPWORDS.has(normalize(token)));
   if (!usable.length) return [];
-  const candidates: string[] = [];
-  const properTokens = usable.filter((token) => /^[A-Z].{2,}$/u.test(token));
-  candidates.push(...properTokens);
-  if (properTokens.length > 1) candidates.push(properTokens.join(' '));
   const hasPlayerIntent = PLAYER_INTENT.test(input);
-  if (hasPlayerIntent || tokens.length <= 4) {
-    candidates.push(...usable);
-    if (usable.length > 1) candidates.push(usable.join(' '));
+  const properTokens = usable.filter((token) => /^[A-Z].{2,}$/u.test(token));
+  const candidates: string[] = [];
+
+  if (tokens.length <= 4) {
+    candidates.push(...(properTokens.length ? properTokens : usable));
+  } else if (hasPlayerIntent) {
+    candidates.push(...properTokens);
+    if (!properTokens.length) {
+      const nameAfterIntent = input.match(
+        /\b(?:recrie|recria|recriem|recriar|recriacao|crie|criar|monte|montar|refaca|refazer|reconstrua|reconstruir|ficha|jogador|player|cards?|habilidades|atributos)\b\s+(?:(?:o|a|do|da|de|dos|das)\s+)?([\p{L}][\p{L}'-]{2,})/iu,
+      )?.[1];
+      if (nameAfterIntent && !STOPWORDS.has(normalize(nameAfterIntent))) {
+        candidates.push(nameAfterIntent);
+      }
+    }
   }
+
   return [...new Set(candidates.map((name) => name.trim()).filter(Boolean))]
     .sort((a, b) => b.length - a.length)
     .slice(0, 5);
