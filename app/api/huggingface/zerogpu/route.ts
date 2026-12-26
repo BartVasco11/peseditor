@@ -17,6 +17,7 @@ type ZeroGpuQuota = {
   resetsAt?: string | null;
   overquotaUsed?: number | null;
   httpStatus?: number;
+  fields?: string[];
 };
 
 async function getZeroGpuQuota(token: string): Promise<ZeroGpuQuota> {
@@ -27,18 +28,32 @@ async function getZeroGpuQuota(token: string): Promise<ZeroGpuQuota> {
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return { available: false, httpStatus: response.status };
-    const quota = await response.json() as {
-      base?: number;
-      remaining?: number;
-      resets_at?: string | null;
-      overquota_used?: number | null;
-    };
+    const quota = await response.json() as Record<string, unknown>;
+    const rawRemaining =
+      quota.remaining ??
+      quota.remaining_seconds ??
+      quota.remainingSeconds ??
+      quota.quota_remaining;
+    const remaining =
+      typeof rawRemaining === 'number'
+        ? rawRemaining
+        : typeof rawRemaining === 'string' && rawRemaining.trim() !== ''
+          ? Number(rawRemaining)
+          : undefined;
+    const rawBase = quota.base ?? quota.base_seconds ?? quota.baseSeconds;
+    const base =
+      typeof rawBase === 'number'
+        ? rawBase
+        : typeof rawBase === 'string' && rawBase.trim() !== ''
+          ? Number(rawBase)
+          : undefined;
     return {
-      available: typeof quota.remaining === 'number',
-      base: quota.base,
-      remaining: quota.remaining,
-      resetsAt: quota.resets_at ?? null,
-      overquotaUsed: quota.overquota_used ?? null,
+      available: typeof remaining === 'number' && Number.isFinite(remaining),
+      base: typeof base === 'number' && Number.isFinite(base) ? base : undefined,
+      remaining: typeof remaining === 'number' && Number.isFinite(remaining) ? remaining : undefined,
+      resetsAt: (quota.resets_at ?? quota.resetsAt ?? null) as string | null,
+      overquotaUsed: (quota.overquota_used ?? quota.overquotaUsed ?? null) as number | null,
+      fields: Object.keys(quota),
     };
   } catch {
     return { available: false };
