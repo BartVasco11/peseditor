@@ -10,6 +10,41 @@ const SPACE_NAME = 'peseditor-zerogpu-inference';
 const MODEL_ID = 'Qwen/Qwen3-4B-Instruct-2507';
 const SMOKE_PROMPT = 'Responda exatamente com PESEDITOR_ZERO_GPU_OK, sem pontuação ou explicações.';
 
+type ZeroGpuQuota = {
+  available: boolean;
+  base?: number;
+  remaining?: number;
+  resetsAt?: string | null;
+  overquotaUsed?: number | null;
+  httpStatus?: number;
+};
+
+async function getZeroGpuQuota(token: string): Promise<ZeroGpuQuota> {
+  try {
+    const response = await fetch('https://huggingface.co/api/spaces/zero-gpu/quota', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return { available: false, httpStatus: response.status };
+    const quota = await response.json() as {
+      base?: number;
+      remaining?: number;
+      resets_at?: string | null;
+      overquota_used?: number | null;
+    };
+    return {
+      available: typeof quota.remaining === 'number',
+      base: quota.base,
+      remaining: quota.remaining,
+      resetsAt: quota.resets_at ?? null,
+      overquotaUsed: quota.overquota_used ?? null,
+    };
+  } catch {
+    return { available: false };
+  }
+}
+
 async function getContext() {
   const session = await auth();
   if (!session?.user) {
@@ -72,7 +107,8 @@ async function getContext() {
     requestedHardware?: string;
   };
 
-  return { token, userName: user.name, repoId, spaceHost, runtime };
+  const quota = await getZeroGpuQuota(token);
+  return { token, userName: user.name, repoId, spaceHost, runtime, quota };
 }
 
 export async function GET() {
@@ -87,6 +123,7 @@ export async function GET() {
       runtime: context.runtime,
       modelId: MODEL_ID,
       hardware: context.runtime.hardware ?? context.runtime.requestedHardware ?? 'zero-a10g',
+      quota: context.quota,
     });
   } catch (error) {
     return NextResponse.json({
@@ -127,6 +164,14 @@ export async function POST() {
         runtime: context.runtime,
         message: 'Aguarde o Space concluir o build e atingir RUNNING antes de executar a inferência.',
       }, { status: 409 });
+    }
+    if (context.quota.available && (context.quota.remaining ?? 0) <= 0) {
+      return NextResponse.json({
+        status: 'quota_exhausted',
+        repoId: context.repoId,
+        quota: context.quota,
+        message: 'A cota gratuita ZeroGPU está esgotada. O serviço pode voltar a funcionar quando a cota for renovada.',
+      }, { status: 429 });
     }
 
     const baseUrl = `https://${context.spaceHost}`;
