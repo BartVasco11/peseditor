@@ -535,12 +535,12 @@ export type CanonicalTeamLineupLookupResult = {
 
 export function isCanonicalTeamLineupQuery(input: string) {
   const hasLineupIntent =
-    /\\b(escala(?:c|ç)(?:a|ã)o|time titular|equipe titular|line[- ]?up|roster|plantel|elenco)\\b/i.test(
+    /\b(escala(?:c|ç)(?:a|ã)o|time titular|equipe titular|line[- ]?up|roster|plantel|elenco)\b/i.test(
       input,
     );
   const normalized = normalize(input);
   const isBrazil =
-    /\\b(brazil|brasil|selecao brasileira|selecao do brasil)\\b/.test(
+    /\b(brazil|brasil|selecao brasileira|selecao do brasil)\b/.test(
       normalized,
     );
   return hasLineupIntent && isBrazil;
@@ -616,10 +616,10 @@ export function formatCanonicalTeamLineupContext(
 ): string {
   if (result.status === 'not_a_team_query') return '';
   if (result.status === 'unavailable') {
-    return '\\n\\nCanonical team lineup lookup status: unavailable. Do not invent or reconstruct a roster; state that the canonical lineup lookup could not be completed.';
+    return '\n\nCanonical team lineup lookup status: unavailable. Do not invent or reconstruct a roster; state that the canonical lineup lookup could not be completed.';
   }
   if (result.status === 'not_found') {
-    return '\\n\\nCanonical team lineup lookup: no active canonical BRAZIL national-team lineup was found. Do not substitute SECOND BRAZIL or THIRD BRAZIL.';
+    return '\n\nCanonical team lineup lookup: no active canonical BRAZIL national-team lineup was found. Do not substitute SECOND BRAZIL or THIRD BRAZIL.';
   }
 
   const starters = result.matches.filter((row) => row.squad_role === 'starter');
@@ -636,5 +636,5 @@ export function formatCanonicalTeamLineupContext(
       (row) =>
         `[${row.squad_role === 'starter' ? 'Titular' : 'Reserva'}; ordem ${row.squad_order}] ${JSON.stringify(row)}`,
     ),
-  ].join('\\n');
+  ].join('\n');
 }
