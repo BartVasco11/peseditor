@@ -190,17 +190,18 @@ export async function POST(request: Request) {
     );
     const canonicalDataContext =
       canonicalPlayerContext + canonicalTeamContext;
-    const canonicalLookupStatusContext = isZeroGpuModel
-      ? `\n\nSTATUS REAL public.pes NESTA MENSAGEM: ${
-          canonicalPlayerLookup.status === 'matched'
-            ? `consulta executada; ${canonicalPlayerLookup.matches.length} registro(s) encontrado(s).`
-            : canonicalPlayerLookup.status === 'not_found'
-              ? 'consulta executada; nenhum registro correspondente encontrado.'
-              : canonicalPlayerLookup.status === 'unavailable'
-                ? 'consulta não concluída; banco indisponível.'
-                : 'NÃO houve consulta de jogador; se houve pedido de escalação, consulte separadamente o status de public.dt04_team_lineups.'
-        } Este status é autoritativo e não pode ser contradito.`
-      : '';
+    const canonicalLookupStatusContext =
+      isZeroGpuModel && !isCanonicalTeamLineupRequest
+        ? `\n\nSTATUS REAL public.pes NESTA MENSAGEM: ${
+            canonicalPlayerLookup.status === 'matched'
+              ? `consulta executada; ${canonicalPlayerLookup.matches.length} registro(s) encontrado(s).`
+              : canonicalPlayerLookup.status === 'not_found'
+                ? 'consulta executada; nenhum registro correspondente encontrado.'
+                : canonicalPlayerLookup.status === 'unavailable'
+                  ? 'consulta não concluída; banco indisponível.'
+                  : 'NÃO houve consulta; a mensagem não continha pedido identificável de jogador.'
+          } Este status é autoritativo e não pode ser contradito.`
+        : '';
     const canonicalTeamLookupStatusContext =
       isZeroGpuModel && canonicalTeamLookup.status !== 'not_a_team_query'
         ? `\n\nSTATUS REAL public.dt04_team_lineups NESTA MENSAGEM: ${
@@ -240,7 +241,12 @@ export async function POST(request: Request) {
       await createStreamId({ streamId, chatId: id });
     }
 
-    const baseSystemPrompt = systemPrompt({ selectedChatModel, requestHints });
+    const isCanonicalTeamLineupRequest =
+      canonicalTeamLookup.status !== 'not_a_team_query';
+    const baseSystemPrompt =
+      isZeroGpuModel && isCanonicalTeamLineupRequest
+        ? `Você é o assistente do PESEditor. Responda em português. Para escalações, use exclusivamente os registros canônicos fornecidos no contexto. Reproduza a ordem da database, separando titulares e reservas. Inclua número da camisa, nome, ID e posições registradas. Não invente formação, posições, atletas ou dados ausentes. Se o status indicar indisponibilidade ou ausência de registros, informe isso claramente. Não misture equipes com nomes semelhantes.`
+        : systemPrompt({ selectedChatModel, requestHints });
     const allModelMessages = convertToModelMessages(uiMessages);
     const trimmedHistory = trimModelMessagesToEstimatedBudget({
       baseSystemPrompt,
