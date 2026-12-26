@@ -191,7 +191,7 @@ export async function POST(request: Request) {
     const canonicalDataContext =
       canonicalPlayerContext + canonicalTeamContext;
     const canonicalLookupStatusContext = isZeroGpuModel
-      ? `\\n\\nSTATUS REAL public.pes NESTA MENSAGEM: ${
+      ? `\n\nSTATUS REAL public.pes NESTA MENSAGEM: ${
           canonicalPlayerLookup.status === 'matched'
             ? `consulta executada; ${canonicalPlayerLookup.matches.length} registro(s) encontrado(s).`
             : canonicalPlayerLookup.status === 'not_found'
@@ -203,7 +203,7 @@ export async function POST(request: Request) {
       : '';
     const canonicalTeamLookupStatusContext =
       isZeroGpuModel && canonicalTeamLookup.status !== 'not_a_team_query'
-        ? `\\n\\nSTATUS REAL public.dt04_team_lineups NESTA MENSAGEM: ${
+        ? `\n\nSTATUS REAL public.dt04_team_lineups NESTA MENSAGEM: ${
             canonicalTeamLookup.status === 'matched'
               ? `consulta executada; ${canonicalTeamLookup.matches.length} jogador(es) retornado(s), com ${canonicalTeamLookup.matches.filter((row) => row.squad_role === 'starter').length} titular(es) e ${canonicalTeamLookup.matches.filter((row) => row.squad_role === 'reserve').length} reserva(s).`
               : canonicalTeamLookup.status === 'not_found'
@@ -267,7 +267,7 @@ export async function POST(request: Request) {
       canonicalTeamLookupStatusContext;
     const contextBudget = measureChatContextBudget({
       baseSystemPrompt,
-      canonicalPlayerContext,
+      canonicalPlayerContext: canonicalDataContext,
       footballContext,
       modelMessages,
       historyMessageCount: messagesFromDb.length,
