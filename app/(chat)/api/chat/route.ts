@@ -178,6 +178,8 @@ export async function POST(request: Request) {
       searchFootballKnowledge(currentUserText, 4),
       searchCanonicalTeamLineup(currentUserText),
     ]);
+    const isCanonicalTeamLineupRequest =
+      canonicalTeamLookup.status !== 'not_a_team_query';
     const canonicalPlayerLookup =
       canonicalTeamLookup.status === 'not_a_team_query'
         ? await searchCanonicalPlayers(currentUserText)
@@ -241,8 +243,6 @@ export async function POST(request: Request) {
       await createStreamId({ streamId, chatId: id });
     }
 
-    const isCanonicalTeamLineupRequest =
-      canonicalTeamLookup.status !== 'not_a_team_query';
     const baseSystemPrompt =
       isZeroGpuModel && isCanonicalTeamLineupRequest
         ? `Você é o assistente do PESEditor. Responda em português. Para escalações, use exclusivamente os registros canônicos fornecidos no contexto. Reproduza a ordem da database, separando titulares e reservas. Inclua número da camisa, nome, ID e posições registradas. Não invente formação, posições, atletas ou dados ausentes. Se o status indicar indisponibilidade ou ausência de registros, informe isso claramente. Não misture equipes com nomes semelhantes.`
