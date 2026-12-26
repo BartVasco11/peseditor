@@ -160,7 +160,7 @@ async function generate(
       headers,
       body: JSON.stringify(requestBody),
       cache: 'no-store',
-      signal: options.abortSignal ?? AbortSignal.timeout(15_000),
+      signal: options.abortSignal ?? AbortSignal.timeout(35_000),
     },
   );
 
@@ -182,7 +182,7 @@ async function generate(
         Accept: 'text/event-stream',
       },
       cache: 'no-store',
-      signal: options.abortSignal ?? AbortSignal.timeout(55_000),
+      signal: options.abortSignal ?? AbortSignal.timeout(20_000),
     },
   );
 
