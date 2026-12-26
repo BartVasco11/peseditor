@@ -164,6 +164,14 @@ export async function POST(request: Request) {
       .map((part) => part.text)
       .join('\n')
       .trim();
+    const isSourceTransparencyQuestion =
+      isZeroGpuModel &&
+      /\b(fontes?|bases? de dados|base de dados|database|RAG|public\.pes|refer[eê]ncias|origem)\b/i.test(
+        currentUserText,
+      );
+    const sourceTransparencyInstruction = isSourceTransparencyQuestion
+      ? `\n\nTRANSPARÊNCIA DE FONTES — responda em português com exatamente quatro linhas, sem título ou seção extra:\npublic.pes: tabela Supabase de registros estruturados de jogadores; não foi consultada nesta pergunta, pois não houve busca de jogador.\nRAG: inativo neste deployment; Mistral e Qdrant não estão configurados e foram recuperados zero trechos.\nQwen: conhecimento geral pré-treinado, não uma base externa consultada.\nNesta consulta: nenhum registro public.pes nem documento RAG foi consultado; usou-se apenas o contexto do sistema e o conhecimento geral do Qwen.\nNão acrescente livros, autores, URLs, sites, exemplos ou outras seções.`
+      : '';
     const [footballChunks, canonicalPlayerLookup] = await Promise.all([
       searchFootballKnowledge(currentUserText, 4),
       searchCanonicalPlayers(currentUserText),
@@ -219,7 +227,10 @@ export async function POST(request: Request) {
       ? [rollingSummaryMessage, ...trimmedHistory.modelMessages]
       : trimmedHistory.modelMessages;
     const systemMessage =
-      baseSystemPrompt + canonicalPlayerContext + footballContext;
+      baseSystemPrompt +
+      canonicalPlayerContext +
+      footballContext +
+      sourceTransparencyInstruction;
     const contextBudget = measureChatContextBudget({
       baseSystemPrompt,
       canonicalPlayerContext,
@@ -243,6 +254,7 @@ export async function POST(request: Request) {
       execute: ({ writer: dataStream }) => {
         const result = streamText({
           model: myProvider.languageModel(selectedChatModel),
+          maxOutputTokens: isSourceTransparencyQuestion ? 128 : undefined,
           system: systemMessage,
           messages: modelMessages,
           stopWhen: stepCountIs(5),
