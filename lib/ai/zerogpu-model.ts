@@ -188,10 +188,13 @@ async function assertZeroGpuQuota(token: string): Promise<void> {
     if (!response.ok) return;
     const quota = (await response.json()) as {
       remaining?: number;
+      current?: number;
       resets_at?: string | null;
+      resetsAt?: string | null;
     };
-    if (typeof quota.remaining === 'number' && quota.remaining <= 0) {
-      const reset = quota.resets_at ? ` A cota será renovada em ${quota.resets_at}.` : '';
+    const remaining = quota.remaining ?? quota.current;
+    if (typeof remaining === 'number' && remaining <= 0) {
+      const reset = (quota.resets_at ?? quota.resetsAt) ? ` A cota será renovada em ${quota.resets_at}.` : '';
       throw new Error(`A cota diária gratuita do Hugging Face ZeroGPU foi esgotada.${reset}`);
     }
   } catch (error) {
