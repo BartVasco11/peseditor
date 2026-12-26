@@ -44,6 +44,7 @@ import {
 } from '@/lib/ai/context-budget';
 import {
   formatCanonicalPlayerContext,
+  formatCanonicalTeamLineupAnswer,
   formatCanonicalTeamLineupContext,
   searchCanonicalPlayers,
   searchCanonicalTeamLineup,
@@ -292,6 +293,19 @@ export async function POST(request: Request) {
 
     const stream = createUIMessageStream({
       execute: ({ writer: dataStream }) => {
+        if (isZeroGpuModel && canonicalTeamLookup.status === 'matched') {
+          const messageId = generateUUID();
+          const answer = formatCanonicalTeamLineupAnswer(canonicalTeamLookup);
+          dataStream.write({ type: 'text-start', id: messageId });
+          dataStream.write({
+            type: 'text-delta',
+            id: messageId,
+            delta: answer,
+          });
+          dataStream.write({ type: 'text-end', id: messageId });
+          return;
+        }
+
         const result = streamText({
           model: myProvider.languageModel(selectedChatModel),
           maxOutputTokens: isZeroGpuModel ? 512 : undefined,
