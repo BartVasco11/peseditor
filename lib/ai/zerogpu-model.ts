@@ -11,6 +11,58 @@ const SPACE_HOST =
 const MAX_OUTPUT_TOKENS = 512;
 const DEFAULT_OUTPUT_TOKENS = 512;
 
+const PES_ATTRIBUTE_LABELS = [
+  'Attack',
+  'Defence',
+  'Header Accuracy',
+  'Dribble Accuracy',
+  'Short Pass Accuracy',
+  'Short Pass Speed',
+  'Long Pass Accuracy',
+  'Long Pass Speed',
+  'Shot Accuracy',
+  'Free Kick Accuracy (Place Kicking)',
+  'Swerve',
+  'Ball Control',
+  'Goal Keeping Skills',
+  'Response (Responsiveness)',
+  'Explosive Power',
+  'Dribble Speed',
+  'Top Speed',
+  'Body Balance',
+  'Stamina',
+  'Kicking Power',
+  'Jump',
+  'Tenacity',
+  'Teamwork',
+  'Form',
+  'Weak Foot Accuracy',
+  'Weak Foot Frequency',
+] as const;
+
+function normalizePesTableNumbering(text: string, userMessage: string): string {
+  if (!/\\b(recrie|recriar|recriação|tabela_1)\\b/i.test(userMessage)) {
+    return text;
+  }
+
+  let matchedAttributes = 0;
+  const normalized = text.split('\\n').map((line) => {
+    const trimmed = line.trimStart();
+    const withoutNumber = trimmed.replace(/^\\d+\\.\\s*/, '');
+    const index = PES_ATTRIBUTE_LABELS.findIndex((label) =>
+      withoutNumber.toLocaleLowerCase('pt-BR').startsWith(
+        `${label.toLocaleLowerCase('pt-BR')}:`,
+      ),
+    );
+
+    if (index < 0) return line;
+    matchedAttributes += 1;
+    return `${index + 1}. ${withoutNumber}`;
+  });
+
+  return matchedAttributes >= 20 ? normalized.join('\\n') : text;
+}
+
 type ConversationEntry = {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -193,8 +245,9 @@ async function generate(
     );
   }
 
-  const text = parseGradioResult(await resultResponse.text()).trim();
-  if (!text) throw new Error('O modelo ZeroGPU retornou uma resposta vazia.');
+  const rawText = parseGradioResult(await resultResponse.text()).trim();
+  if (!rawText) throw new Error('O modelo ZeroGPU retornou uma resposta vazia.');
+  const text = normalizePesTableNumbering(rawText, message);
 
   return {
     text,
